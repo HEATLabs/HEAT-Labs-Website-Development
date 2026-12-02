@@ -940,7 +940,7 @@ function initializeInteractiveMapZoom() {
 
         // Check if this is a placeholder image
         const src = img.src || '';
-        if (src.includes('upscaled_t-55-enigma.webp') ||
+        if (src.includes('template-tank.webp') ||
             src.includes('imagecomingsoon.webp') ||
             src.includes('placeholder')) {
             return; // Skip interactive zoom for placeholder images
