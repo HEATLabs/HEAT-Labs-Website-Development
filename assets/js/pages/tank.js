@@ -1404,6 +1404,12 @@ function populateAbilities(abilitiesData) {
     abilitiesContainer.innerHTML = '';
 
     // Create cards for each ability type
+    if (abilitiesData.roleAbilities && abilitiesData.roleAbilities.length > 0) {
+        abilitiesData.roleAbilities.forEach(ability => {
+            abilitiesContainer.appendChild(createAbilityCard(ability, 'Role Ability'));
+        });
+    }
+
     if (abilitiesData.agentAbility && abilitiesData.agentAbility.length > 0) {
         abilitiesData.agentAbility.forEach(ability => {
             abilitiesContainer.appendChild(createAbilityCard(ability, 'Agent Ability'));
@@ -1508,8 +1514,17 @@ function initializeAbilityModals() {
                     let ability = null;
                     let abilityType = '';
 
+                    // Check role abilities first
+                    if (abilitiesData.roleAbilities) {
+                        const found = abilitiesData.roleAbilities.find(a => a.name === abilityName);
+                        if (found) {
+                            ability = found;
+                            abilityType = 'Role Ability';
+                        }
+                    }
+
                     // Check agent abilities
-                    if (abilitiesData.agentAbility) {
+                    if (!ability && abilitiesData.agentAbility) {
                         const found = abilitiesData.agentAbility.find(a => a.name === abilityName);
                         if (found) {
                             ability = found;
@@ -1518,7 +1533,7 @@ function initializeAbilityModals() {
                     }
 
                     // Check agent trait
-                    if (abilitiesData.agentTrait) {
+                    if (!ability && abilitiesData.agentTrait) {
                         const found = abilitiesData.agentTrait.find(a => a.name === abilityName);
                         if (found) {
                             ability = found;
