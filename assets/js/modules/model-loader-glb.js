@@ -144,7 +144,7 @@ class ModelLoader {
         this.controls.maxDistance = 8;
         this.controls.maxPolarAngle = Math.PI / 2 + 0.35;
         this.controls.minPolarAngle = 0.05;
-        this.controls.target.set(0, 2, 0);
+        this.controls.target.set(0, 0.5, 0);
         this.initialCameraPosition = this.camera.position.clone();
         this.initialTarget = this.controls.target.clone();
     }
@@ -545,7 +545,7 @@ class ModelLoader {
         model.position.y -= minY;
 
         if (this.controls) {
-            this.controls.target.set(0, model.position.y + 0.7, 0);
+            this.controls.target.set(0, model.position.y + 0.3, 0);
             this.controls.update();
             this.initialTarget = this.controls.target.clone();
         }
