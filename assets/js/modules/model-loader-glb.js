@@ -119,6 +119,7 @@ class ModelLoader {
         this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
         this.controls.enableDamping = true;
         this.controls.dampingFactor = 0.05;
+        this.controls.enablePan = false;
         this.controls.screenSpacePanning = false;
         this.controls.minDistance = 0.5;
         this.controls.maxDistance = 8;
@@ -162,9 +163,90 @@ class ModelLoader {
     }
 
     setupGrid() {
-        const gridHelper = new THREE.GridHelper(200, 200, 0x444444, 0x222222);
-        gridHelper.position.y = 0;
-        this.scene.add(gridHelper);
+        this.floor = new THREE.Group();
+        this.floor.name = 'studio-floor';
+
+        const FLOOR_ORDER = -10;
+        const poolRes = 512;
+        const poolCanvas = document.createElement('canvas');
+        poolCanvas.width = poolCanvas.height = poolRes;
+        const poolCtx = poolCanvas.getContext('2d');
+        const poolGradient = poolCtx.createRadialGradient(
+            poolRes / 2, poolRes / 2, 0,
+            poolRes / 2, poolRes / 2, poolRes / 2
+        );
+        poolGradient.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
+        poolGradient.addColorStop(0.45, 'rgba(255, 255, 255, 0.06)');
+        poolGradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        poolCtx.fillStyle = poolGradient;
+        poolCtx.fillRect(0, 0, poolRes, poolRes);
+
+        const pool = new THREE.Mesh(
+            new THREE.PlaneGeometry(28, 28),
+            new THREE.MeshBasicMaterial({
+                map: new THREE.CanvasTexture(poolCanvas),
+                transparent: true,
+                depthWrite: false,
+                fog: false
+            })
+        );
+        pool.rotation.x = -Math.PI / 2;
+        pool.position.y = 0.001;
+        pool.renderOrder = FLOOR_ORDER;
+        this.floor.add(pool);
+
+        // Anti-aliased grid that fades out smoothly
+        const gridMaterial = new THREE.ShaderMaterial({
+            transparent: true,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+            extensions: { derivatives: true },
+            uniforms: {
+                uMinorSize: { value: 1.0 },
+                uMajorSize: { value: 5.0 },
+                uFadeStart: { value: 3.0 },
+                uFadeEnd: { value: 22.0 },
+                uColor: { value: new THREE.Color(0x8fa3b8) }
+            },
+            vertexShader: `
+                varying vec2 vPos;
+                void main() {
+                    vPos = (modelMatrix * vec4(position, 1.0)).xz;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }
+            `,
+            fragmentShader: `
+                varying vec2 vPos;
+                uniform float uMinorSize;
+                uniform float uMajorSize;
+                uniform float uFadeStart;
+                uniform float uFadeEnd;
+                uniform vec3 uColor;
+
+                float gridLine(vec2 p, float size) {
+                    vec2 coord = p / size;
+                    vec2 g = abs(fract(coord - 0.5) - 0.5) / fwidth(coord);
+                    return 1.0 - min(min(g.x, g.y), 1.0);
+                }
+
+                void main() {
+                    float minor = gridLine(vPos, uMinorSize);
+                    float major = gridLine(vPos, uMajorSize);
+                    float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, length(vPos));
+                    float alpha = max(minor * 0.16, major * 0.42) * fade;
+                    if (alpha < 0.003) discard;
+                    gl_FragColor = vec4(uColor, alpha);
+                }
+            `
+        });
+
+        const grid = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), gridMaterial);
+        grid.rotation.x = -Math.PI / 2;
+        grid.position.y = 0.003;
+        grid.renderOrder = FLOOR_ORDER + 1;
+        this.floor.add(grid);
+
+        this.scene.add(this.floor);
 
         // Add a ground plane for shadows
         const groundGeometry = new THREE.PlaneGeometry(50, 50);
@@ -172,7 +254,7 @@ class ModelLoader {
             opacity: 0.1,
             transparent: true
         });
-        const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+        const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), groundMaterial);
         ground.rotation.x = -Math.PI / 2;
         ground.receiveShadow = true;
         this.scene.add(ground);
