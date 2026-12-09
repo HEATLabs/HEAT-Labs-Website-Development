@@ -85,7 +85,7 @@ class ModelLoader {
             0.1,
             1000
         );
-        this.camera.position.set(0, 5, 15);
+        this.camera.position.set(30, 0, -30);
     }
 
     setupRenderer() {
