@@ -137,6 +137,8 @@
 
 /* Model controls */
 .model-viewer-controls {
+    opacity: 1;
+	transition: opacity 0.35s ease;
 	position: absolute;
 	bottom: 2rem;
 	left: 50%;
@@ -148,6 +150,11 @@
 	border-radius: 2rem;
 	backdrop-filter: blur(10px);
 	z-index: 10;
+}
+
+.model-viewer-controls--hidden {
+	opacity: 0;
+	pointer-events: none;
 }
 
 .model-control-btn {
@@ -213,6 +220,52 @@
 		max-height: calc(100vh - 7rem);
 		overflow-y: auto;
 	}
+}
+
+/* Model Loading Spinner */
+.model-loading {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    background: rgba(26, 26, 26, 0.75);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    z-index: 10;
+    opacity: 1;
+    transition: opacity 0.3s ease;
+    pointer-events: none;
+}
+
+.model-loading p {
+    color: #e0e0e0;
+    font-size: 0.95rem;
+    letter-spacing: 0.03em;
+    margin: 0;
+    font-weight: 500;
+}
+
+.model-loading--hidden {
+    opacity: 0;
+}
+
+.model-loading-spinner {
+    width: 48px;
+    height: 48px;
+    border: 4px solid rgba(255, 255, 255, 0.12);
+    border-top-color: var(--accent-color);
+    border-radius: 50%;
+    animation: model-spin 0.9s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+    box-sizing: border-box;
+}
+
+@keyframes model-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 
 /* Section spacing */

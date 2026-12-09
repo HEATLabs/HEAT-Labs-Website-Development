@@ -76,6 +76,9 @@ class ModelLoader {
         this.initialCameraPosition = null;
         this.initialTarget = null;
 
+        // Controls UI container
+        this.controlsContainer = null;
+
         this.init();
     }
 
@@ -88,7 +91,7 @@ class ModelLoader {
         await this.setupGrid();
         this.createControlsUI();
         await this.fetchModel(this.tankId);
-        this.loadModel();
+        await this.loadModel();
         this.animate();
     }
 
@@ -436,7 +439,9 @@ class ModelLoader {
     createControlsUI() {
         // Create controls container
         const controlsContainer = document.createElement('div');
-        controlsContainer.className = 'model-viewer-controls';
+        controlsContainer.className = 'model-viewer-controls model-viewer-controls--hidden';
+        controlsContainer.style.opacity = '0';
+        controlsContainer.style.pointerEvents = 'none';
 
         // Reset view button
         const resetBtn = document.createElement('button');
@@ -469,6 +474,16 @@ class ModelLoader {
         controlsContainer.appendChild(fullscreenBtn);
 
         this.container.appendChild(controlsContainer);
+        this.controlsContainer = controlsContainer;
+    }
+
+    // Fade the controls in
+    showControls() {
+        if (!this.controlsContainer) return;
+        void this.controlsContainer.offsetWidth;
+        this.controlsContainer.classList.remove('model-viewer-controls--hidden');
+        this.controlsContainer.style.opacity = '';
+        this.controlsContainer.style.pointerEvents = '';
     }
 
     async fetchModel(id) {
@@ -497,6 +512,15 @@ class ModelLoader {
         }
     }
 
+    // Wait for the next animation frame
+    waitForNextFrame() {
+        return new Promise(resolve => {
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => resolve());
+            });
+        });
+    }
+
     async loadModel(){
         this.showLoadingState();
         try {
@@ -512,9 +536,21 @@ class ModelLoader {
 
             this.scene.add(this.model);
             this.updateShadowCasting();
+
+            // Force one render so the model is actually visible
+            if (this.renderer && this.scene && this.camera) {
+                this.renderer.render(this.scene, this.camera);
+            }
+
+            // Wait for the next animation frame so the model is visible before hiding the spinner
+            await this.waitForNextFrame();
+
+            // Hide the spinner, then fade the controls in
             this.hideLoadingState();
+            this.showControls();
         } catch (error) {
             console.error('Error loading model:', error);
+            this.hideLoadingState();
             this.showErrorState('Failed to load 3D model');
         }
     }
@@ -868,10 +904,21 @@ class ModelLoader {
     }
 
     hideLoadingState() {
-        if (this.loadingElement) {
-            this.loadingElement.remove();
-            this.loadingElement = null;
-        }
+        if (!this.loadingElement) return;
+
+        const el = this.loadingElement;
+        this.loadingElement = null;
+
+        // Fade out smoothly, then remove from DOM
+        el.classList.add('model-loading--hidden');
+        el.style.pointerEvents = 'none';
+
+        const removeAfter = 320;
+        setTimeout(() => {
+            if (el.parentNode) {
+                el.parentNode.removeChild(el);
+            }
+        }, removeAfter);
 
         // Restore normal pointer events for the container
         this.container.style.pointerEvents = '';
