@@ -49,10 +49,11 @@ class ModelLoader {
             // PBR mode config
             pbr: {
                 map: "https://cdn4.heatlabs.net/environments/test-textures/asphalt_13_am.png",
-                normalMap: "",
-                roughnessMap: "https://cdn4.heatlabs.net/environments/test-textures/asphalt_13_glossy_nm.png",
-                metalnessMap: "",
-                aoMap: "",
+                normalMap: "https://cdn4.heatlabs.net/environments/test-textures/bumpy_worn_ground_normal-ogl.png",
+                roughnessMap: "https://cdn4.heatlabs.net/environments/test-textures/bumpy_worn_ground_roughness.png",
+                metalnessMap: "https://cdn4.heatlabs.net/environments/test-textures/bumpy_worn_ground_metallic.png",
+                aoMap: "https://cdn4.heatlabs.net/environments/test-textures/bumpy_worn_ground_ao.png",
+                displacementMap: "https://cdn4.heatlabs.net/environments/test-textures/bumpy_worn_ground_height.png",
 
                 repeat: [8, 8],
                 color: 0xffffff,
@@ -72,6 +73,38 @@ class ModelLoader {
             uFadeEnd: { value: 22.0 }
         };
 
+        // HDRI / Image Based Lighting Configuration
+        this.hdriConfig = {
+            enabled: true,
+            // Equirectangular .hdr or .exr (leave empty to disable)
+            url: "",
+            // url: "https://cdn4.heatlabs.net/environments/test-textures/studio.exr",
+
+            intensity: 1,          // how strongly the HDRI lights the tank
+            floorIntensity: 0.6,     // how strongly the HDRI lights the floor
+            showBackground: false,   // true = HDRI is also visible as the backdrop
+            backgroundBlurriness: 0.4, // 0-1, only used when showBackground is true
+            rotation: 20,             // degrees, spins the environment around Y
+
+            // Tone mapping while the HDRI is active: aces, linear, reinhard, cineon, none
+            toneMapping: 'aces',
+            exposure: 1,
+
+            // The HDRI already provides ambient/fill light, so scale the manual lights down when it's active
+            lightScale: {
+                ambient: 0.25,
+                directional: 0.8,
+                fill: 0.0
+            }
+        };
+
+        this.hdriActive = false;
+        this.hdriPromise = null;
+        this.envMap = null;
+        this.envMapTarget = null;
+        this.defaultBackground = null;
+        this.baseLightIntensity = null;
+
         // Store initial camera & target state for reset
         this.initialCameraPosition = null;
         this.initialTarget = null;
@@ -88,6 +121,7 @@ class ModelLoader {
         this.setupRenderer();
         this.setupControls();
         this.setupLighting();
+        this.hdriPromise = this.setupHDRI();
         await this.setupGrid();
         this.createControlsUI();
         await this.fetchModel(this.tankId);
@@ -97,7 +131,8 @@ class ModelLoader {
 
     setupScene() {
         this.scene = new THREE.Scene();
-        this.scene.background = new THREE.Color(0x1a1a1a);
+        this.defaultBackground = new THREE.Color(0x1a1a1a);
+        this.scene.background = this.defaultBackground;
         this.scene.fog = new THREE.Fog(0x1a1a1a, 20, 100);
     }
 
@@ -125,7 +160,7 @@ class ModelLoader {
         this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-        this.renderer.outputEncoding = THREE.sRGBEncoding;
+        this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
         this.maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
         this.container.appendChild(this.renderer.domElement);
@@ -161,12 +196,12 @@ class ModelLoader {
         };
 
         // Ambient light
-        this.lights.ambient = new THREE.AmbientLight(0x404040, 0.6);
+        this.lights.ambient = new THREE.AmbientLight(0x404040, 0.6 * Math.PI);
 
         this.scene.add(this.lights.ambient);
 
         // Directional light (main light)
-        this.lights.directional = new THREE.DirectionalLight(0xffffff, 1);
+        this.lights.directional = new THREE.DirectionalLight(0xffffff, 1 * Math.PI);
         this.lights.directional.position.set(10, 10, 5);
         this.lights.directional.castShadow = true;
 
@@ -185,10 +220,197 @@ class ModelLoader {
         this.scene.add(this.lights.directional);
 
         // Fill light
-        this.lights.fill = new THREE.DirectionalLight(0xffffff, 0.3);
+        this.lights.fill = new THREE.DirectionalLight(0xffffff, 0.3 * Math.PI);
         this.lights.fill.position.set(-5, 5, -5);
         this.lights.fill.castShadow = false;
         this.scene.add(this.lights.fill);
+
+        // Remember the original intensities so HDRI mode can scale them and restore them later
+        this.baseLightIntensity = {
+            ambient: this.lights.ambient.intensity,
+            directional: this.lights.directional.intensity,
+            fill: this.lights.fill.intensity
+        };
+    }
+
+    // HDRI / Image Based Lighting
+    getHDRILoader(url) {
+        const ext = url.split('?')[0].split('.').pop().toLowerCase();
+        if (ext === 'exr') {
+            if (!THREE.EXRLoader) {
+                console.warn('THREE.EXRLoader is not loaded, cannot load .exr HDRI');
+                return null;
+            }
+            return new THREE.EXRLoader();
+        }
+        if (!THREE.RGBELoader) {
+            console.warn('THREE.RGBELoader is not loaded, cannot load .hdr HDRI');
+            return null;
+        }
+        return new THREE.RGBELoader();
+    }
+
+    loadHDRITexture(url) {
+        return new Promise((resolve) => {
+            const loader = this.getHDRILoader(url);
+            if (!loader) {
+                resolve(null);
+                return;
+            }
+            if (loader.setDataType) {
+                loader.setDataType(THREE.HalfFloatType);
+            }
+            loader.load(url, (tex) => resolve(tex), undefined, (err) => {
+                console.warn('Failed to load HDRI:', url, err);
+                resolve(null);
+            });
+        });
+    }
+
+    // Loads the configured HDRI, prefilters it (PMREM) and applies it to the scene.
+    // Never rejects: on any failure the viewer falls back to the normal lighting.
+    async setupHDRI() {
+        const cfg = this.hdriConfig;
+        if (!cfg.enabled || !cfg.url) {
+            this.applyHDRIState(false);
+            return;
+        }
+
+        try {
+            const source = await this.loadHDRITexture(cfg.url);
+            if (!source) {
+                this.applyHDRIState(false);
+                return;
+            }
+
+            source.mapping = THREE.EquirectangularReflectionMapping;
+
+            const pmrem = new THREE.PMREMGenerator(this.renderer);
+            pmrem.compileEquirectangularShader();
+            const target = pmrem.fromEquirectangular(source);
+            source.dispose();
+            pmrem.dispose();
+
+            // Free the previous environment if one was loaded
+            if (this.envMapTarget) {
+                this.envMapTarget.dispose();
+            }
+            this.envMapTarget = target;
+            this.envMap = target.texture;
+
+            this.applyHDRIState(true);
+        } catch (error) {
+            console.warn('HDRI setup failed, using default lighting:', error);
+            this.applyHDRIState(false);
+        }
+    }
+
+    getToneMappingConstant(name) {
+        switch ((name || '').toLowerCase()) {
+            case 'aces': return THREE.ACESFilmicToneMapping;
+            case 'linear': return THREE.LinearToneMapping;
+            case 'reinhard': return THREE.ReinhardToneMapping;
+            case 'cineon': return THREE.CineonToneMapping;
+            default: return THREE.NoToneMapping;
+        }
+    }
+
+    // Switches the scene between HDRI lighting and the original studio lighting
+    applyHDRIState(active) {
+        if (!this.scene || !this.renderer) return;
+
+        const cfg = this.hdriConfig;
+        this.hdriActive = !!(active && this.envMap);
+
+        if (this.hdriActive) {
+            this.scene.environment = this.envMap;
+
+            if (cfg.showBackground) {
+                this.scene.background = this.envMap;
+                if ('backgroundBlurriness' in this.scene) {
+                    this.scene.backgroundBlurriness = cfg.backgroundBlurriness;
+                }
+            } else {
+                this.scene.background = this.defaultBackground;
+            }
+
+            // Environment rotation only exists on newer three versions
+            const rot = THREE.MathUtils.degToRad(cfg.rotation || 0);
+            if (this.scene.environmentRotation) this.scene.environmentRotation.y = rot;
+            if (this.scene.backgroundRotation) this.scene.backgroundRotation.y = rot;
+
+            this.renderer.toneMapping = this.getToneMappingConstant(cfg.toneMapping);
+            this.renderer.toneMappingExposure = cfg.exposure;
+        } else {
+            this.scene.environment = null;
+            this.scene.background = this.defaultBackground;
+            this.renderer.toneMapping = THREE.NoToneMapping;
+            this.renderer.toneMappingExposure = 1.0;
+        }
+
+        // Scale the manual lights
+        if (this.lights && this.baseLightIntensity) {
+            const s = this.hdriActive ? cfg.lightScale : { ambient: 1, directional: 1, fill: 1 };
+            this.lights.ambient.intensity = this.baseLightIntensity.ambient * s.ambient;
+            this.lights.directional.intensity = this.baseLightIntensity.directional * s.directional;
+            this.lights.fill.intensity = this.baseLightIntensity.fill * s.fill;
+        }
+
+        this.applyEnvIntensity();
+    }
+
+    // Pushes the HDRI intensity onto the model and floor materials
+    applyEnvIntensity() {
+        const cfg = this.hdriConfig;
+
+        if ('environmentIntensity' in this.scene) {
+            this.scene.environmentIntensity = cfg.intensity;
+        }
+
+        const setIntensity = (mat, value) => {
+            if (mat && 'envMapIntensity' in mat) {
+                mat.envMapIntensity = value;
+            }
+        };
+
+        if (this.model) {
+            this.model.traverse((child) => {
+                if (!child.isMesh || !child.material) return;
+                const mats = Array.isArray(child.material) ? child.material : [child.material];
+                mats.forEach(mat => setIntensity(mat, cfg.intensity));
+            });
+        }
+
+        if (this.floorTextureMaterial) {
+            setIntensity(this.floorTextureMaterial, cfg.floorIntensity);
+        }
+    }
+
+    // Public helpers
+    async setHDRI(url) {
+        this.hdriConfig.url = url;
+        this.hdriConfig.enabled = !!url;
+        await this.setupHDRI();
+    }
+
+    setHDRIEnabled(enabled) {
+        this.hdriConfig.enabled = !!enabled;
+        if (enabled && !this.envMap) {
+            this.setupHDRI();
+        } else {
+            this.applyHDRIState(!!enabled);
+        }
+    }
+
+    setHDRIIntensity(value, floorValue) {
+        this.hdriConfig.intensity = value;
+        if (floorValue !== undefined) this.hdriConfig.floorIntensity = floorValue;
+        this.applyEnvIntensity();
+    }
+
+    setHDRIBackground(show) {
+        this.hdriConfig.showBackground = !!show;
+        this.applyHDRIState(this.hdriActive);
     }
 
     // Texture loading helpers
@@ -209,7 +431,7 @@ class ModelLoader {
                     const [rx, ry] = cfg.repeat || [1, 1];
                     tex.repeat.set(rx, ry);
                     tex.anisotropy = this.maxAnisotropy || 1;
-                    tex.encoding = isColor ? THREE.sRGBEncoding : THREE.LinearEncoding;
+                    tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
                     tex.needsUpdate = true;
                     resolve(tex);
                 } catch (err) {
@@ -421,6 +643,9 @@ class ModelLoader {
 
         this.scene.add(this.floor);
 
+        // Floor material now exists, so give it its HDRI intensity
+        this.applyEnvIntensity();
+
         // Add a ground plane for shadows
         const groundMaterial = new THREE.ShadowMaterial({
             opacity: 0.45,
@@ -536,6 +761,12 @@ class ModelLoader {
 
             this.scene.add(this.model);
             this.updateShadowCasting();
+
+            // Make sure the HDRI is ready (it never rejects) and the model's materials use it
+            if (this.hdriPromise) {
+                await this.hdriPromise;
+            }
+            this.applyEnvIntensity();
 
             // Force one render so the model is actually visible
             if (this.renderer && this.scene && this.camera) {
