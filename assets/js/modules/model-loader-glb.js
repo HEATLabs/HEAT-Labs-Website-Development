@@ -58,10 +58,38 @@ class ModelLoader {
 
         this.groundY = 0.1;
 
-        // Floor texture path
-        this.floorTexturePath = "";
+        // Floor Texture Configuration
+        this.floorTextureConfig = {
+            mode: 'pbr',
+
+            // SIMPLE mode config
+            simple: {
+                map: "",
+                repeat: [8, 8],
+                color: 0xbbbbbb,
+                roughness: 0.95,
+                metalness: 0.0
+            },
+
+            // PBR mode config
+            pbr: {
+                map: "https://cdn4.heatlabs.net/environments/test-textures/asphalt_13_am.png",
+                normalMap: "",
+                roughnessMap: "https://cdn4.heatlabs.net/environments/test-textures/asphalt_13_glossy_nm.png",
+                metalnessMap: "",
+                aoMap: "",
+
+                repeat: [8, 8],
+                color: 0xffffff,
+                roughness: 0.95,
+                metalness: 0.0
+            }
+        };
+
         this.floorTextureMesh = null;
+        this.floorTextureMaterial = null;
         this.floorTexture = null;
+        this.floorTextures = { map: null, normalMap: null, roughnessMap: null, metalnessMap: null, aoMap: null };
 
         // Shared fade uniforms
         this.floorFadeUniforms = {
@@ -78,7 +106,7 @@ class ModelLoader {
         this.setupRenderer();
         this.setupControls();
         this.setupLighting();
-        this.setupGrid();
+        await this.setupGrid();
         this.createControlsUI();
         await this.fetchModel(this.tankId);
         this.loadModel();
@@ -117,6 +145,7 @@ class ModelLoader {
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         this.renderer.outputEncoding = THREE.sRGBEncoding;
 
+        this.maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
         this.container.appendChild(this.renderer.domElement);
         this.renderer.domElement.className = 'model-viewer-canvas';
         this.renderer.domElement.style.position = 'relative';
@@ -178,7 +207,72 @@ class ModelLoader {
         this.scene.add(this.lights.fill);
     }
 
-    setupGrid() {
+    // Texture loading helpers
+    loadTexture(url, kind = 'map') {
+        return new Promise((resolve, reject) => {
+            if (!url) {
+                resolve(null);
+                return;
+            }
+            const isColor = (kind === 'map' || kind === 'emissiveMap');
+            const loader = new THREE.TextureLoader();
+
+            loader.load(url, (tex) => {
+                try {
+                    tex.wrapS = THREE.RepeatWrapping;
+                    tex.wrapT = THREE.RepeatWrapping;
+                    const cfg = this.getActiveFloorConfig();
+                    const [rx, ry] = cfg.repeat || [1, 1];
+                    tex.repeat.set(rx, ry);
+                    tex.anisotropy = this.maxAnisotropy || 1;
+                    tex.encoding = isColor ? THREE.sRGBEncoding : THREE.LinearEncoding;
+                    tex.needsUpdate = true;
+                    resolve(tex);
+                } catch (err) {
+                    reject(err);
+                }
+            }, undefined, (err) => {
+                console.warn(`Failed to load floor texture (${kind}):`, url, err);
+                resolve(null);
+            });
+        });
+    }
+
+    // Returns the active sub-config based on mode
+    getActiveFloorConfig() {
+        const cfg = this.floorTextureConfig;
+        return cfg.mode === 'simple' ? cfg.simple : cfg.pbr;
+    }
+
+    async loadFloorTextures() {
+        const kinds = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap'];
+
+        for (const k of kinds) {
+            this.floorTextures[k] = null;
+        }
+
+        if (this.floorTextureConfig.mode === 'simple') {
+            // Simple mode: only the single map
+            const simpleCfg = this.floorTextureConfig.simple;
+            if (simpleCfg.map) {
+                this.floorTextures.map = await this.loadTexture(simpleCfg.map, 'map');
+            }
+        } else {
+            // PBR mode: load all defined maps in parallel
+            const pbrCfg = this.floorTextureConfig.pbr;
+            const promises = kinds.map(async (kind) => {
+                if (pbrCfg[kind]) {
+                    this.floorTextures[kind] = await this.loadTexture(pbrCfg[kind], kind);
+                }
+            });
+            await Promise.all(promises);
+        }
+
+        this.floorTexture = this.floorTextures.map;
+    }
+
+    // Grid + floor
+    async setupGrid() {
         this.floor = new THREE.Group();
         this.floor.name = 'studio-floor';
 
@@ -211,155 +305,150 @@ class ModelLoader {
         pool.renderOrder = FLOOR_ORDER;
         this.floor.add(pool);
 
+        // Load floor textures first so we know whether a floor texture is present
+        await this.loadFloorTextures();
+
+        // If any floor texture is being used, the grid is fully invisible
+        const hasFloorTexture = !!this.floorTextures.map;
+
         // Anti-aliased grid that fades out smoothly
-        const gridMaterial = new THREE.ShaderMaterial({
-            transparent: true,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-            extensions: { derivatives: true },
-            uniforms: {
-                uMinorSize: { value: 1.0 },
-                uMajorSize: { value: 5.0 },
-                uFadeStart: this.floorFadeUniforms.uFadeStart,
-                uFadeEnd: this.floorFadeUniforms.uFadeEnd,
-                uColor: { value: new THREE.Color(0x8fa3b8) }
-            },
-            vertexShader: `
-                varying vec2 vPos;
-                void main() {
-                    vPos = (modelMatrix * vec4(position, 1.0)).xz;
-                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-                }
-            `,
-            fragmentShader: `
-                varying vec2 vPos;
-                uniform float uMinorSize;
-                uniform float uMajorSize;
-                uniform float uFadeStart;
-                uniform float uFadeEnd;
-                uniform vec3 uColor;
+        if (!hasFloorTexture) {
+            const gridMaterial = new THREE.ShaderMaterial({
+                transparent: true,
+                depthWrite: false,
+                side: THREE.DoubleSide,
+                extensions: { derivatives: true },
+                uniforms: {
+                    uMinorSize: { value: 1.0 },
+                    uMajorSize: { value: 5.0 },
+                    uFadeStart: this.floorFadeUniforms.uFadeStart,
+                    uFadeEnd: this.floorFadeUniforms.uFadeEnd,
+                    uColor: { value: new THREE.Color(0x8fa3b8) }
+                },
+                vertexShader: `
+                    varying vec2 vPos;
+                    void main() {
+                        vPos = (modelMatrix * vec4(position, 1.0)).xz;
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    varying vec2 vPos;
+                    uniform float uMinorSize;
+                    uniform float uMajorSize;
+                    uniform float uFadeStart;
+                    uniform float uFadeEnd;
+                    uniform vec3 uColor;
 
-                float gridLine(vec2 p, float size) {
-                    vec2 coord = p / size;
-                    vec2 g = abs(fract(coord - 0.5) - 0.5) / fwidth(coord);
-                    return 1.0 - min(min(g.x, g.y), 1.0);
-                }
+                    float gridLine(vec2 p, float size) {
+                        vec2 coord = p / size;
+                        vec2 g = abs(fract(coord - 0.5) - 0.5) / fwidth(coord);
+                        return 1.0 - min(min(g.x, g.y), 1.0);
+                    }
 
-                void main() {
-                    float minor = gridLine(vPos, uMinorSize);
-                    float major = gridLine(vPos, uMajorSize);
-                    float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, length(vPos));
-                    float alpha = max(minor * 0.16, major * 0.42) * fade;
-                    if (alpha < 0.003) discard;
-                    gl_FragColor = vec4(uColor, alpha);
-                }
-            `
-        });
+                    void main() {
+                        float minor = gridLine(vPos, uMinorSize);
+                        float major = gridLine(vPos, uMajorSize);
+                        float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, length(vPos));
+                        float alpha = max(minor * 0.16, major * 0.42) * fade;
+                        if (alpha < 0.003) discard;
+                        gl_FragColor = vec4(uColor, alpha);
+                    }
+                `
+            });
 
-        const grid = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), gridMaterial);
-        grid.rotation.x = -Math.PI / 2;
-        grid.position.y = 0.003;
-        grid.renderOrder = FLOOR_ORDER + 1;
-        this.floor.add(grid);
+            const grid = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), gridMaterial);
+            grid.rotation.x = -Math.PI / 2;
+            grid.position.y = 0.003;
+            grid.renderOrder = FLOOR_ORDER + 1;
+            this.floor.add(grid);
+        }
 
-        // Tiling floor texture
-        const textureLoader = new THREE.TextureLoader();
-        this.floorTexture = textureLoader.load(
-            this.floorTexturePath,
-            (tex) => {
-                tex.wrapS = THREE.RepeatWrapping;
-                tex.wrapT = THREE.RepeatWrapping;
-                tex.repeat.set(8, 8);
-                tex.anisotropy = this.renderer
-                    ? this.renderer.capabilities.getMaxAnisotropy()
-                    : 1;
-                tex.encoding = THREE.sRGBEncoding;
-                tex.needsUpdate = true;
-            },
-            undefined,
-            (err) => {
-                console.warn('Failed to load floor texture:', this.floorTexturePath, err);
-            }
-        );
+        // Tiled floor texture
+        if (hasFloorTexture) {
+            const cfg = this.getActiveFloorConfig();
+            const tex = this.floorTextures;
 
-        // Safe defaults while loading
-        this.floorTexture.wrapS = THREE.RepeatWrapping;
-        this.floorTexture.wrapT = THREE.RepeatWrapping;
-        this.floorTexture.repeat.set(8, 8);
-        this.floorTexture.encoding = THREE.sRGBEncoding;
+            this.floorTextureMaterial = new THREE.MeshStandardMaterial({
+                map: tex.map || null,
+                normalMap: tex.normalMap || null,
+                roughnessMap: tex.roughnessMap || null,
+                metalnessMap: tex.metalnessMap || null,
+                aoMap: tex.aoMap || null,
+                color: cfg.color,
+                roughness: cfg.roughness,
+                metalness: cfg.metalness,
+                transparent: true,
+                opacity: 1.0,
+                depthWrite: false,
+                side: THREE.FrontSide
+            });
 
-        const floorTextureMaterial = new THREE.MeshStandardMaterial({
-            map: this.floorTexture,
-            roughness: 0.95,
-            metalness: 0.0,
-            transparent: true,
-            opacity: 1.0,
-            depthWrite: false,
-            color: 0xbbbbbb
-        });
+            // Inject a radial alpha fade that matches the grid's fade exactly
+            const sharedFadeUniforms = this.floorFadeUniforms;
+            this.floorTextureMaterial.onBeforeCompile = (shader) => {
+                // Share the same uniform objects as the grid so both fade identically
+                shader.uniforms.uFadeStart = sharedFadeUniforms.uFadeStart;
+                shader.uniforms.uFadeEnd = sharedFadeUniforms.uFadeEnd;
 
-        // Inject a radial alpha fade that matches the grid's fade exactly
-        const sharedFadeUniforms = this.floorFadeUniforms;
-        floorTextureMaterial.onBeforeCompile = (shader) => {
-            // Share the same uniform objects as the grid so both fade identically
-            shader.uniforms.uFadeStart = sharedFadeUniforms.uFadeStart;
-            shader.uniforms.uFadeEnd = sharedFadeUniforms.uFadeEnd;
+                // Vertex
+                shader.vertexShader = shader.vertexShader
+                    .replace(
+                        '#include <common>',
+                        `#include <common>
+                         varying vec2 vFloorPos;`
+                    )
+                    .replace(
+                        '#include <begin_vertex>',
+                        `#include <begin_vertex>
+                         vFloorPos = (modelMatrix * vec4(position, 1.0)).xz;`
+                    );
 
-            // Vertex
-            shader.vertexShader = shader.vertexShader
-                .replace(
-                    '#include <common>',
-                    `#include <common>
-                     varying vec2 vFloorPos;`
-                )
-                .replace(
-                    '#include <begin_vertex>',
-                    `#include <begin_vertex>
-                     vFloorPos = (modelMatrix * vec4(position, 1.0)).xz;`
-                );
+                // Fragment
+                shader.fragmentShader = shader.fragmentShader
+                    .replace(
+                        '#include <common>',
+                        `#include <common>
+                         varying vec2 vFloorPos;
+                         uniform float uFadeStart;
+                         uniform float uFadeEnd;`
+                    )
+                    .replace(
+                        '#include <dithering_fragment>',
+                        `#include <dithering_fragment>
+                         float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, length(vFloorPos));
+                         gl_FragColor.a *= fade;
+                         if (gl_FragColor.a < 0.01) discard;`
+                    );
+            };
 
-            // Fragment
-            shader.fragmentShader = shader.fragmentShader
-                .replace(
-                    '#include <common>',
-                    `#include <common>
-                     varying vec2 vFloorPos;
-                     uniform float uFadeStart;
-                     uniform float uFadeEnd;`
-                )
-                .replace(
-                    '#include <dithering_fragment>',
-                    `#include <dithering_fragment>
-                     float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, length(vFloorPos));
-                     gl_FragColor.a *= fade;
-                     if (gl_FragColor.a < 0.01) discard;`
-                );
-        };
-
-        // Sized generously so the hard edge is never visible
-        this.floorTextureMesh = new THREE.Mesh(
-            new THREE.PlaneGeometry(60, 60),
-            floorTextureMaterial
-        );
-        this.floorTextureMesh.rotation.x = -Math.PI / 2;
-        this.floorTextureMesh.position.y = 0.004;
-        this.floorTextureMesh.renderOrder = FLOOR_ORDER + 2;
-        this.floorTextureMesh.receiveShadow = true;
-        this.floorTextureMesh.name = 'floor-texture';
-        this.floor.add(this.floorTextureMesh);
+            // Sized generously so the hard edge is never visible
+            this.floorTextureMesh = new THREE.Mesh(
+                new THREE.PlaneGeometry(60, 60),
+                this.floorTextureMaterial
+            );
+            this.floorTextureMesh.rotation.x = -Math.PI / 2;
+            this.floorTextureMesh.position.y = 0.004;
+            this.floorTextureMesh.renderOrder = FLOOR_ORDER + 2;
+            this.floorTextureMesh.receiveShadow = true;
+            this.floorTextureMesh.name = 'floor-texture';
+            this.floor.add(this.floorTextureMesh);
+        }
 
         this.scene.add(this.floor);
 
         // Add a ground plane for shadows
         const groundMaterial = new THREE.ShadowMaterial({
             opacity: 0.45,
-            transparent: true
+            transparent: true,
+            depthWrite: false
         });
         const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), groundMaterial);
         ground.rotation.x = -Math.PI / 2;
-        ground.position.y = 0.002;
-        ground.renderOrder = -8;
+        ground.position.y = 0.0;
+        ground.renderOrder = FLOOR_ORDER - 1;
         ground.receiveShadow = true;
+        ground.name = 'shadow-ground';
         this.scene.add(ground);
     }
 
