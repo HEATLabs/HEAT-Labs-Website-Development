@@ -27,34 +27,9 @@ class ModelLoader {
         this.mixer = null;
         this.clock = new THREE.Clock();
 
-        // Axis Arrows
-        this.axisArrows = false;
-        this.axisLength = 10;
-        this.xAxis = new THREE.ArrowHelper(
-            new THREE.Vector3(1, 0, 0),
-            new THREE.Vector3(0, .005, 0),
-            this.axisLength,
-            0xff0000
-        );
-        this.yAxis = new THREE.ArrowHelper(
-            new THREE.Vector3(0, 1, 0),
-            new THREE.Vector3(0, .005, 0),
-            this.axisLength,
-            0x00ff00
-        );
-        this.zAxis = new THREE.ArrowHelper(
-            new THREE.Vector3(0, 0, 1),
-            new THREE.Vector3(0, .005, 0),
-            this.axisLength,
-            0x0000ff
-        );
-
         // Toggle XRay
         this.xray = false;
         this.boundingBoxes = [];
-
-        this.staticArmor = false;
-        this.armorViewer = false;
 
         this.groundY = 0.1;
 
@@ -96,6 +71,10 @@ class ModelLoader {
             uFadeStart: { value: 3.0 },
             uFadeEnd: { value: 22.0 }
         };
+
+        // Store initial camera & target state for reset
+        this.initialCameraPosition = null;
+        this.initialTarget = null;
 
         this.init();
     }
@@ -166,6 +145,8 @@ class ModelLoader {
         this.controls.maxPolarAngle = Math.PI / 2 + 0.35;
         this.controls.minPolarAngle = 0.05;
         this.controls.target.set(0, 2, 0);
+        this.initialCameraPosition = this.camera.position.clone();
+        this.initialTarget = this.controls.target.clone();
     }
 
     setupLighting() {
@@ -457,27 +438,19 @@ class ModelLoader {
         const controlsContainer = document.createElement('div');
         controlsContainer.className = 'model-viewer-controls';
 
-        // Rotate toggle button
-        const rotateBtn = document.createElement('button');
-        rotateBtn.className = 'model-control-btn';
-        rotateBtn.innerHTML = '<i class="fas fa-sync-alt"></i>';
-        rotateBtn.title = 'Toggle Auto Rotation';
-        rotateBtn.addEventListener('click', () => this.toggleRotation());
-
         // Reset view button
         const resetBtn = document.createElement('button');
         resetBtn.className = 'model-control-btn';
         resetBtn.innerHTML = '<i class="fas fa-home"></i>';
         resetBtn.title = 'Reset View';
         resetBtn.addEventListener('click', () => this.resetView());
-
-        // Shadow toggle button
-        const shadowBtn = document.createElement('button');
-        shadowBtn.className = 'model-control-btn';
-        shadowBtn.innerHTML = '<i class="far fa-lightbulb"></i>';
-        shadowBtn.title = 'Toggle Axes (Off)';
-        shadowBtn.addEventListener('click', () => this.toggleAxisArrows());
-
+        // Rotate toggle button
+        const rotateBtn = document.createElement('button');
+        rotateBtn.className = 'model-control-btn';
+        rotateBtn.innerHTML = '<i class="fas fa-sync-alt"></i>';
+        rotateBtn.title = 'Toggle Auto Rotation';
+        rotateBtn.addEventListener('click', () => this.toggleRotation());
+        // X-ray toggle button
         const xrayBtn = document.createElement('button');
         xrayBtn.className = 'model-control-btn';
         xrayBtn.innerHTML = '<i class="fa-regular fa-eye-slash"></i>';
@@ -490,19 +463,10 @@ class ModelLoader {
         fullscreenBtn.title = 'Enter Fullscreen';
         fullscreenBtn.addEventListener('click', () => this.toggleFullscreen());
 
-        const staticArmorBtn = document.createElement('button');
-        staticArmorBtn.className = 'model-control-btn';
-        staticArmorBtn.innerHTML = '<i class="fa-brands fa-stack-overflow"></i>';
-        staticArmorBtn.title = 'Static Armor';
-        staticArmorBtn.addEventListener('click', () => this.toggleStaticArmor());
-
-        controlsContainer.appendChild(rotateBtn);
         controlsContainer.appendChild(resetBtn);
-        controlsContainer.appendChild(shadowBtn);
+        controlsContainer.appendChild(rotateBtn);
         controlsContainer.appendChild(xrayBtn);
         controlsContainer.appendChild(fullscreenBtn);
-        controlsContainer.appendChild(staticArmorBtn);
-
 
         this.container.appendChild(controlsContainer);
     }
@@ -583,6 +547,7 @@ class ModelLoader {
         if (this.controls) {
             this.controls.target.set(0, model.position.y + 0.7, 0);
             this.controls.update();
+            this.initialTarget = this.controls.target.clone();
         }
         return model;
     }
@@ -598,33 +563,6 @@ class ModelLoader {
             child.castShadow = !isModule && !this.xray;
             child.receiveShadow = true;
         });
-    }
-
-    toggleAxisArrows(){
-        this.axisArrows = !this.axisArrows;
-
-        if (this.axisArrows) {
-            this.scene.add(this.xAxis);
-            this.scene.add(this.yAxis);
-            this.scene.add(this.zAxis);
-        } else {
-            this.scene.remove(this.xAxis);
-            this.scene.remove(this.yAxis);
-            this.scene.remove(this.zAxis);
-        }
-
-        const shadowBtn = this.container.querySelector('.model-control-btn:nth-child(3)');
-        if (shadowBtn) {
-            if (this.axisArrows) {
-                shadowBtn.classList.add('active');
-                shadowBtn.innerHTML = '<i class="fas fa-lightbulb"></i>';
-                shadowBtn.title = 'Toggle Axes (On)';
-            } else {
-                shadowBtn.classList.remove('active');
-                shadowBtn.innerHTML = '<i class="far fa-lightbulb"></i>';
-                shadowBtn.title = 'Toggle Axes (Off)';
-            }
-        }
     }
 
     drawBoundingBox(child, mat){
@@ -689,7 +627,7 @@ class ModelLoader {
         this.xray = !this.xray;
 
         const moduleNames = ["engine", "fuel", "crew", "ammo"];
-        let moduleOpacity = this.armorViewer ? 0.6875 : 0.5625
+        let moduleOpacity = 0.5625;
 
         if (this.xray) {
             this.model.traverse((child) => {
@@ -745,81 +683,25 @@ class ModelLoader {
         }
         this.updateShadowCasting();
 
-        const shadowBtn = this.container.querySelector('.model-control-btn:nth-child(4)');
-        if (shadowBtn) {
+        const xrayBtn = this.container.querySelector('.model-control-btn:nth-child(3)');
+        if (xrayBtn) {
             if (this.xray) {
-                shadowBtn.classList.add('active');
-                shadowBtn.innerHTML = '<i class="fa-solid fa-eye"></i>';
-                shadowBtn.title = 'Toggle X-Ray (On)';
+                xrayBtn.classList.add('active');
+                xrayBtn.innerHTML = '<i class="fa-solid fa-eye"></i>';
+                xrayBtn.title = 'Toggle X-Ray (On)';
             } else {
-                shadowBtn.classList.remove('active');
-                shadowBtn.innerHTML = '<i class="fa-regular fa-eye-slash"></i>';
-                shadowBtn.title = 'Toggle X-Ray (Off)';
+                xrayBtn.classList.remove('active');
+                xrayBtn.innerHTML = '<i class="fa-regular fa-eye-slash"></i>';
+                xrayBtn.title = 'Toggle X-Ray (Off)';
             }
         }
     }
-
-    // DEV NOTE: function is not functional and incomplete
-    toggleStaticArmor(){
-        this.staticArmor = !this.staticArmor;
-
-        const nonPen = new THREE.MeshBasicMaterial( { color: 0xff0000 });
-        nonPen.map = this.model.children[50].material.map
-        const partialPen = new THREE.MeshBasicMaterial( { color: 0xFFE200 } );
-        partialPen.map = this.model.children[50].material.map
-        const canPen = new THREE.MeshBasicMaterial( { color: 0x78E7BF } );
-        canPen.map = this.model.children[50].material.map
-
-
-
-        if (this.staticArmor) {
-            this.xray = true;
-            this.toggleXRay();
-            this.originalMaterials = [];
-
-            this.model.traverse((child) => {
-                if (child.isMesh && child.material) {
-                    const materials = Array.isArray(child.material) ? child.material : [child.material];
-                    const originalMats = [...materials];
-                    const hasTexture = child.material.map ? true : false;
-
-
-                    if (!child.name.toLowerCase().includes('chassis')) {
-                        if (child.name.toLowerCase().includes('gun')) {
-
-                            child.material = nonPen;
-                        }
-                        if (child.name.toLowerCase().includes('partial')) {
-                            child.material = partialPen;
-                        }
-                        if (child.name.toLowerCase().includes('pen')) {
-                            child.material = canPen;
-                        }
-                    }
-
-                    this.originalMaterials.push({ mesh: child, materials: originalMats });
-                }
-            })
-        }
-        else {
-            if (this.originalMaterials) {
-                this.originalMaterials.forEach(item => {
-                    item.mesh.material = item.materials[0];
-                });
-                this.originalMaterials = [];
-            }
-        }
-
-
-
-    }
-
 
     toggleRotation() {
         this.isRotating = !this.isRotating;
 
         // Update button state
-        const rotateBtn = this.container.querySelector('.model-control-btn:nth-child(1)');
+        const rotateBtn = this.container.querySelector('.model-control-btn:nth-child(2)');
         if (rotateBtn) {
             if (this.isRotating) {
                 rotateBtn.classList.add('active');
@@ -831,12 +713,31 @@ class ModelLoader {
 
     resetView() {
         if (this.controls) {
-            this.controls.reset();
+            // Restore the initial camera position and target
+            if (this.initialCameraPosition) {
+                this.camera.position.copy(this.initialCameraPosition);
+            }
+            if (this.initialTarget) {
+                this.controls.target.copy(this.initialTarget);
+            }
+            this.controls.update();
+        }
+
+        // Reset model rotation
+        if (this.model) {
+            this.model.rotation.set(0, 0, 0);
+
+            // Update bounding box positions to match reset rotation
+            this.boundingBoxes.forEach(line => {
+                const child = line.userData.child;
+                child.getWorldPosition(line.position);
+                child.getWorldQuaternion(line.quaternion);
+            });
         }
 
         // Stop auto rotation when resetting
         this.isRotating = false;
-        const rotateBtn = this.container.querySelector('.model-control-btn:nth-child(1)');
+        const rotateBtn = this.container.querySelector('.model-control-btn:nth-child(2)');
         if (rotateBtn) {
             rotateBtn.classList.remove('active');
         }
