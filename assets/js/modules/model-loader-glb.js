@@ -77,8 +77,7 @@ class ModelLoader {
         this.hdriConfig = {
             enabled: true,
             // Equirectangular .hdr or .exr (leave empty to disable)
-            url: "",
-            // url: "https://cdn4.heatlabs.net/environments/HDRI/bank_vault_1k.exr",
+            url: "https://cdn4.heatlabs.net/environments/HDRI/rogland_moonlit_night_1k.exr",
 
             intensity: 1,          // how strongly the HDRI lights the tank
             floorIntensity: 0.6,     // how strongly the HDRI lights the floor
