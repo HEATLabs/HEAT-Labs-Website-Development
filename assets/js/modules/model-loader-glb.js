@@ -48,12 +48,12 @@ class ModelLoader {
 
             // PBR mode config
             pbr: {
-                map: "https://cdn4.heatlabs.net/environments/test-textures/asphalt_13_am.png",
-                normalMap: "https://cdn4.heatlabs.net/environments/test-textures/bumpy_worn_ground_normal-ogl.png",
-                roughnessMap: "https://cdn4.heatlabs.net/environments/test-textures/bumpy_worn_ground_roughness.png",
-                metalnessMap: "https://cdn4.heatlabs.net/environments/test-textures/bumpy_worn_ground_metallic.png",
-                aoMap: "https://cdn4.heatlabs.net/environments/test-textures/bumpy_worn_ground_ao.png",
-                displacementMap: "https://cdn4.heatlabs.net/environments/test-textures/bumpy_worn_ground_height.png",
+                map: "https://cdn4.heatlabs.net/environments/default/asphalt_13_am.png",
+                normalMap: "https://cdn4.heatlabs.net/environments/default/bumpy_worn_ground_normal-ogl.png",
+                roughnessMap: "https://cdn4.heatlabs.net/environments/default/bumpy_worn_ground_roughness.png",
+                metalnessMap: "https://cdn4.heatlabs.net/environments/default/bumpy_worn_ground_metallic.png",
+                aoMap: "https://cdn4.heatlabs.net/environments/default/bumpy_worn_ground_ao.png",
+                displacementMap: "https://cdn4.heatlabs.net/environments/default/bumpy_worn_ground_height.png",
 
                 repeat: [8, 8],
                 color: 0xffffff,
@@ -78,7 +78,7 @@ class ModelLoader {
             enabled: true,
             // Equirectangular .hdr or .exr (leave empty to disable)
             url: "",
-            // url: "https://cdn4.heatlabs.net/environments/test-textures/studio.exr",
+            // url: "https://cdn4.heatlabs.net/environments/HDRI/bank_vault_1k.exr",
 
             intensity: 1,          // how strongly the HDRI lights the tank
             floorIntensity: 0.6,     // how strongly the HDRI lights the floor
