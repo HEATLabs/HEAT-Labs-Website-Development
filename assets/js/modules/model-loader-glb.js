@@ -48,12 +48,12 @@ class ModelLoader {
 
             // PBR mode config
             pbr: {
-                map: "https://cdn4.heatlabs.net/environments/default/asphalt_13_am.png",
-                normalMap: "https://cdn4.heatlabs.net/environments/default/bumpy_worn_ground_normal-ogl.png",
-                roughnessMap: "https://cdn4.heatlabs.net/environments/default/bumpy_worn_ground_roughness.png",
-                metalnessMap: "https://cdn4.heatlabs.net/environments/default/bumpy_worn_ground_metallic.png",
-                aoMap: "https://cdn4.heatlabs.net/environments/default/bumpy_worn_ground_ao.png",
-                displacementMap: "https://cdn4.heatlabs.net/environments/default/bumpy_worn_ground_height.png",
+                map: "https://cdn4.heatlabs.net/environments/default/floor.png",
+                normalMap: "https://cdn4.heatlabs.net/environments/default/floor_normal.png",
+                roughnessMap: "https://cdn4.heatlabs.net/environments/default/floor_roughness.png",
+                metalnessMap: "https://cdn4.heatlabs.net/environments/default/floor_metallic.png",
+                aoMap: "https://cdn4.heatlabs.net/environments/default/floor_ao.png",
+                displacementMap: "https://cdn4.heatlabs.net/environments/default/floor_displacement.png",
 
                 repeat: [8, 8],
                 color: 0xffffff,
