@@ -79,7 +79,7 @@ class ModelLoader {
             // Equirectangular .hdr or .exr (leave empty to disable)
             url: "https://cdn4.heatlabs.net/environments/HDRI/rogland_moonlit_night_1k.exr",
 
-            intensity: 1,          // how strongly the HDRI lights the tank
+            intensity: 0.6,          // how strongly the HDRI lights the tank
             floorIntensity: 0.6,     // how strongly the HDRI lights the floor
             showBackground: false,   // true = HDRI is also visible as the backdrop
             backgroundBlurriness: 0.4, // 0-1, only used when showBackground is true
