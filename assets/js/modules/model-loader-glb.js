@@ -56,6 +56,8 @@ class ModelLoader {
         this.staticArmor = false;
         this.armorViewer = false;
 
+        this.groundY = 0.1;
+
         this.init();
     }
 
@@ -85,7 +87,7 @@ class ModelLoader {
             0.1,
             1000
         );
-        this.camera.position.set(30, 0, -30);
+        this.camera.position.set(24, 0, -24);
     }
 
     setupRenderer() {
@@ -118,9 +120,10 @@ class ModelLoader {
         this.controls.enableDamping = true;
         this.controls.dampingFactor = 0.05;
         this.controls.screenSpacePanning = false;
-        this.controls.minDistance = 0.1;
-        this.controls.maxDistance = 10;
-        this.controls.maxPolarAngle = Math.PI / 2;
+        this.controls.minDistance = 0.5;
+        this.controls.maxDistance = 8;
+        this.controls.maxPolarAngle = Math.PI / 2 + 0.35;
+        this.controls.minPolarAngle = 0.05;
         this.controls.target.set(0, 2, 0);
     }
 
@@ -282,10 +285,6 @@ class ModelLoader {
         const center = box.getCenter(new THREE.Vector3());
         const size = box.getSize(new THREE.Vector3());
 
-        // console.log('Old Position:', model.position);
-        // console.log('Center:', center);
-
-
         // Center the model
         if (model.position.x !== 0 ) {
             model.position.x = -center.x;
@@ -306,9 +305,6 @@ class ModelLoader {
         const minY = boxAfterScale.min.y;
         model.position.y -= minY;
 
-        // model.position.z += 2.3;
-
-        // console.log('New Position:', model.position);
         if (this.controls) {
             this.controls.target.set(0, model.position.y + 0.7, 0);
             this.controls.update();
@@ -408,9 +404,6 @@ class ModelLoader {
         let moduleOpacity = this.armorViewer ? 0.6875 : 0.5625
 
         if (this.xray) {
-            // this.staticArmor = true;
-            // this.toggleStaticArmor();
-
             this.model.traverse((child) => {
                     if (child.isMesh && child.material) {
                         const materials = Array.isArray(child.material) ? child.material : [child.material];
@@ -513,17 +506,6 @@ class ModelLoader {
                             child.material = canPen;
                         }
                     }
-                    // if (child.name.toLowerCase().includes('chassis')){
-                    //     materials.forEach(mat => {
-                    //         mat.transparent = true;
-                    //         mat.opacity = 0;
-                    //         mat.depthWrite = false;
-                    //         mat.depthTest = true;
-                    //         mat.renderOrder = -1;
-                    //         mat.needsUpdate = true;
-                    //     })
-                    // }
-
 
                     this.originalMaterials.push({ mesh: child, materials: originalMats });
                 }
@@ -748,6 +730,11 @@ class ModelLoader {
 
         if (this.controls) {
             this.controls.update();
+        }
+
+        // Safety clamp
+        if (this.camera && this.camera.position.y < this.groundY) {
+            this.camera.position.y = this.groundY;
         }
 
         // Update animations
