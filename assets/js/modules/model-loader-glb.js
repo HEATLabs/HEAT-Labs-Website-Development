@@ -58,6 +58,17 @@ class ModelLoader {
 
         this.groundY = 0.1;
 
+        // Floor texture path
+        this.floorTexturePath = "";
+        this.floorTextureMesh = null;
+        this.floorTexture = null;
+
+        // Shared fade uniforms
+        this.floorFadeUniforms = {
+            uFadeStart: { value: 3.0 },
+            uFadeEnd: { value: 22.0 }
+        };
+
         this.init();
     }
 
@@ -209,8 +220,8 @@ class ModelLoader {
             uniforms: {
                 uMinorSize: { value: 1.0 },
                 uMajorSize: { value: 5.0 },
-                uFadeStart: { value: 3.0 },
-                uFadeEnd: { value: 22.0 },
+                uFadeStart: this.floorFadeUniforms.uFadeStart,
+                uFadeEnd: this.floorFadeUniforms.uFadeEnd,
                 uColor: { value: new THREE.Color(0x8fa3b8) }
             },
             vertexShader: `
@@ -250,6 +261,92 @@ class ModelLoader {
         grid.position.y = 0.003;
         grid.renderOrder = FLOOR_ORDER + 1;
         this.floor.add(grid);
+
+        // Tiling floor texture
+        const textureLoader = new THREE.TextureLoader();
+        this.floorTexture = textureLoader.load(
+            this.floorTexturePath,
+            (tex) => {
+                tex.wrapS = THREE.RepeatWrapping;
+                tex.wrapT = THREE.RepeatWrapping;
+                tex.repeat.set(8, 8);
+                tex.anisotropy = this.renderer
+                    ? this.renderer.capabilities.getMaxAnisotropy()
+                    : 1;
+                tex.encoding = THREE.sRGBEncoding;
+                tex.needsUpdate = true;
+            },
+            undefined,
+            (err) => {
+                console.warn('Failed to load floor texture:', this.floorTexturePath, err);
+            }
+        );
+
+        // Safe defaults while loading
+        this.floorTexture.wrapS = THREE.RepeatWrapping;
+        this.floorTexture.wrapT = THREE.RepeatWrapping;
+        this.floorTexture.repeat.set(8, 8);
+        this.floorTexture.encoding = THREE.sRGBEncoding;
+
+        const floorTextureMaterial = new THREE.MeshStandardMaterial({
+            map: this.floorTexture,
+            roughness: 0.95,
+            metalness: 0.0,
+            transparent: true,
+            opacity: 1.0,
+            depthWrite: false,
+            color: 0xbbbbbb
+        });
+
+        // Inject a radial alpha fade that matches the grid's fade exactly
+        const sharedFadeUniforms = this.floorFadeUniforms;
+        floorTextureMaterial.onBeforeCompile = (shader) => {
+            // Share the same uniform objects as the grid so both fade identically
+            shader.uniforms.uFadeStart = sharedFadeUniforms.uFadeStart;
+            shader.uniforms.uFadeEnd = sharedFadeUniforms.uFadeEnd;
+
+            // Vertex
+            shader.vertexShader = shader.vertexShader
+                .replace(
+                    '#include <common>',
+                    `#include <common>
+                     varying vec2 vFloorPos;`
+                )
+                .replace(
+                    '#include <begin_vertex>',
+                    `#include <begin_vertex>
+                     vFloorPos = (modelMatrix * vec4(position, 1.0)).xz;`
+                );
+
+            // Fragment
+            shader.fragmentShader = shader.fragmentShader
+                .replace(
+                    '#include <common>',
+                    `#include <common>
+                     varying vec2 vFloorPos;
+                     uniform float uFadeStart;
+                     uniform float uFadeEnd;`
+                )
+                .replace(
+                    '#include <dithering_fragment>',
+                    `#include <dithering_fragment>
+                     float fade = 1.0 - smoothstep(uFadeStart, uFadeEnd, length(vFloorPos));
+                     gl_FragColor.a *= fade;
+                     if (gl_FragColor.a < 0.01) discard;`
+                );
+        };
+
+        // Sized generously so the hard edge is never visible
+        this.floorTextureMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(60, 60),
+            floorTextureMaterial
+        );
+        this.floorTextureMesh.rotation.x = -Math.PI / 2;
+        this.floorTextureMesh.position.y = 0.004;
+        this.floorTextureMesh.renderOrder = FLOOR_ORDER + 2;
+        this.floorTextureMesh.receiveShadow = true;
+        this.floorTextureMesh.name = 'floor-texture';
+        this.floor.add(this.floorTextureMesh);
 
         this.scene.add(this.floor);
 
