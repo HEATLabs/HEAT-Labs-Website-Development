@@ -145,14 +145,19 @@ class ModelLoader {
         this.lights.directional = new THREE.DirectionalLight(0xffffff, 1);
         this.lights.directional.position.set(10, 10, 5);
         this.lights.directional.castShadow = true;
-        this.lights.directional.shadow.mapSize.width = 2048;
-        this.lights.directional.shadow.mapSize.height = 2048;
-        this.lights.directional.shadow.camera.near = 0.5;
-        this.lights.directional.shadow.camera.far = 50;
-        this.lights.directional.shadow.camera.left = -20;
-        this.lights.directional.shadow.camera.right = 20;
-        this.lights.directional.shadow.camera.top = 20;
-        this.lights.directional.shadow.camera.bottom = -20;
+
+        const sh = this.lights.directional.shadow;
+        sh.mapSize.set(2048, 2048);
+        sh.camera.near = 1;
+        sh.camera.far = 30;
+        sh.camera.left = -6;
+        sh.camera.right = 6;
+        sh.camera.top = 6;
+        sh.camera.bottom = -6;
+        sh.bias = -0.0004;
+        sh.normalBias = 0.02;
+        sh.radius = 4;
+        sh.camera.updateProjectionMatrix();
         this.scene.add(this.lights.directional);
 
         // Fill light
@@ -249,13 +254,14 @@ class ModelLoader {
         this.scene.add(this.floor);
 
         // Add a ground plane for shadows
-        const groundGeometry = new THREE.PlaneGeometry(50, 50);
         const groundMaterial = new THREE.ShadowMaterial({
-            opacity: 0.1,
+            opacity: 0.45,
             transparent: true
         });
         const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), groundMaterial);
         ground.rotation.x = -Math.PI / 2;
+        ground.position.y = 0.002;
+        ground.renderOrder = -8;
         ground.receiveShadow = true;
         this.scene.add(ground);
     }
@@ -355,6 +361,7 @@ class ModelLoader {
             this.model = this.centerModel(glb.scene);
 
             this.scene.add(this.model);
+            this.updateShadowCasting();
             this.hideLoadingState();
         } catch (error) {
             console.error('Error loading model:', error);
@@ -392,6 +399,19 @@ class ModelLoader {
             this.controls.update();
         }
         return model;
+    }
+
+    updateShadowCasting() {
+        if (!this.model) return;
+        const moduleNames = ["engine", "fuel", "crew", "ammo"];
+
+        this.model.traverse((child) => {
+            if (!child.isMesh) return;
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            const isModule = mats.some(m => moduleNames.includes(m.name));
+            child.castShadow = !isModule && !this.xray;
+            child.receiveShadow = true;
+        });
     }
 
     toggleAxisArrows(){
@@ -537,6 +557,8 @@ class ModelLoader {
                 }
             })
         }
+        this.updateShadowCasting();
+
         const shadowBtn = this.container.querySelector('.model-control-btn:nth-child(4)');
         if (shadowBtn) {
             if (this.xray) {
