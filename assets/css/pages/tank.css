@@ -157,8 +157,8 @@
 		position: sticky;
 		top: 6rem;
 		align-self: flex-start;
-		max-height: calc(100vh - 7rem);
-		overflow-y: auto;
+		max-height: none;
+		overflow: visible;
 	}
 }
 
