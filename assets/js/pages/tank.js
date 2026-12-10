@@ -14,11 +14,6 @@ document.addEventListener('DOMContentLoaded', function() {
     // Initialize tabs
     initializeTankTabs();
 
-    // Fetch and display view count
-    fetchViewCount().then(views => {
-        displayViewCounter(views);
-    });
-
     // If tank ID is specified, fetch and populate tank data
     if (tankId) {
         fetchTankData(tankId);
@@ -151,58 +146,6 @@ function activateTab(tabId, tabButtons, tabPanels) {
     const targetPanel = document.getElementById(tabId);
     if (targetPanel) {
         targetPanel.classList.add('active');
-    }
-}
-
-async function fetchViewCount() {
-    try {
-        // Get the tracking pixel URL from the meta tag
-        const trackingPixel = document.querySelector('.heatlabs-tracking-pixel');
-        if (!trackingPixel || !trackingPixel.src) {
-            return {
-                totalViews: 0
-            };
-        }
-
-        // Extract the image filename from the tracking pixel URL
-        const imageName = trackingPixel.src.split('/').pop();
-
-        // Build the stats API URL
-        const statsApiUrl = `https://views.heatlabs.net/api/stats?image=${imageName}`;
-        const response = await fetch(statsApiUrl);
-
-        if (!response.ok) {
-            throw new Error('Failed to load view count');
-        }
-        return await response.json();
-    } catch (error) {
-        console.error('Error loading view count:', error);
-        return {
-            totalViews: 0
-        }; // Return 0 if there's an error
-    }
-}
-
-// Function to display view counter in the tank header
-function displayViewCounter(views) {
-    const tankMeta = document.querySelector('.tank-hero-header .tank-meta');
-    if (tankMeta) {
-        // Remove existing view counter if it exists
-        const existingCounter = tankMeta.querySelector('.map-views-counter');
-        if (existingCounter) {
-            existingCounter.remove();
-        }
-
-        // Create view counter
-        const viewCounter = document.createElement('span');
-        viewCounter.className = 'map-views-counter';
-        viewCounter.innerHTML = `
-            <i class="fas fa-eye"></i>
-            <span class="map-views-count">${views.totalViews.toLocaleString()}</span> views
-        `;
-
-        // Append views counter at the end
-        tankMeta.appendChild(viewCounter);
     }
 }
 
@@ -2068,9 +2011,6 @@ async function fetchAndPopulateAgents(agentsUrl, tankId, tank) {
         if (agentsData && agentsData.agents && agentsData.agents.length > 0) {
             populateAgents(agentsData.agents);
 
-            // Update agent display in the tank header meta section
-            updateAgentDisplayInHeader(agentsData.agents, tank);
-
             // Reinitialize agent modals after populating agents
             initializeAgentModals();
         } else {
@@ -2079,45 +2019,6 @@ async function fetchAndPopulateAgents(agentsUrl, tankId, tank) {
     } catch (error) {
         console.error('Error fetching agents data:', error);
     }
-}
-
-// New function to update agent display in the tank header
-function updateAgentDisplayInHeader(agents, tank) {
-    const tankMeta = document.querySelector('.tank-hero-header .tank-meta');
-    if (!tankMeta) return;
-
-    // Find the existing agents span or create a new one
-    let agentsSpan = tankMeta.querySelector('.tank-agents-display');
-    if (!agentsSpan) {
-        agentsSpan = document.createElement('span');
-        agentsSpan.className = 'tank-agents-display';
-
-        // Insert before the views counter if it exists, otherwise append
-        const viewsCounter = tankMeta.querySelector('.map-views-counter');
-        if (viewsCounter) {
-            tankMeta.insertBefore(agentsSpan, viewsCounter);
-        } else {
-            tankMeta.appendChild(agentsSpan);
-        }
-    }
-
-    // Get agent names from the agents array
-    const agentNames = agents.map(agent => agent.name);
-
-    // Build the agent display HTML
-    let agentHTML = `<i class="fas fa-user"></i> `;
-
-    if (agentNames.length === 0) {
-        agentHTML += 'Unknown';
-    } else if (agentNames.length === 1) {
-        agentHTML += agentNames[0];
-    } else if (agentNames.length === 2) {
-        agentHTML += `${agentNames[0]}, ${agentNames[1]}`;
-    } else {
-        agentHTML += `${agentNames[0]}, ${agentNames[1]} +${agentNames.length - 2}`;
-    }
-
-    agentsSpan.innerHTML = agentHTML;
 }
 
 function populateAgents(agents) {
@@ -2162,31 +2063,6 @@ function updateTankPageElements(tank) {
     // Update tank hero header information
     const tankHeroHeader = document.querySelector('.tank-hero-header');
     if (tankHeroHeader) {
-        const tankMeta = tankHeroHeader.querySelector('.tank-meta');
-
-        if (tankMeta) {
-            // Clear the meta container but keep the structure
-            tankMeta.innerHTML = '';
-
-            // Type Badge
-            const typeSpan = document.createElement('span');
-            typeSpan.className = 'tank-type-badge';
-            typeSpan.textContent = tank.type !== "Unknown" ? tank.type : 'Unknown';
-            tankMeta.appendChild(typeSpan);
-
-            // Credit Badge
-            const creditInfo = getCreditBadge(tank.credits);
-            const creditSpan = document.createElement('span');
-            creditSpan.className = `tank-credit-badge ${creditInfo.className}`;
-            creditSpan.innerHTML = `<i class="fas ${creditInfo.icon}"></i> ${creditInfo.display}`;
-            tankMeta.appendChild(creditSpan);
-
-            // Nation
-            const nationSpan = document.createElement('span');
-            nationSpan.innerHTML = `<i class="fas fa-flag mr-1"></i> ${tank.nation}`;
-            tankMeta.appendChild(nationSpan);
-        }
-
         const tankTitle = tankHeroHeader.querySelector('.tank-hero-title');
         if (tankTitle) {
             tankTitle.textContent = tank.name;

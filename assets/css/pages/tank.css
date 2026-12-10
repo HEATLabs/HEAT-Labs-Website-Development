@@ -43,66 +43,6 @@
 	flex-wrap: wrap;
 }
 
-.tank-hero-header .tank-meta i {
-	margin-right: 0.25rem;
-}
-
-.tank-hero-header .tank-type-badge {
-	background-color: var(--accent-color);
-	color: white;
-	padding: 0.25rem 0.75rem;
-	border-radius: 1rem;
-	font-weight: bold;
-	font-size: 0.75rem;
-	text-transform: uppercase;
-	letter-spacing: 1px;
-}
-
-.tank-hero-header .tank-credit-badge {
-	background-color: var(--accent-color);
-	color: white;
-	padding: 0.25rem 0.75rem;
-	border-radius: 1rem;
-	font-weight: bold;
-	font-size: 0.75rem;
-	text-transform: uppercase;
-	letter-spacing: 1px;
-	display: inline-flex;
-	align-items: center;
-	gap: 0.4rem;
-}
-
-.tank-hero-header .tank-credit-badge i {
-	font-size: 0.7rem;
-	color: rgba(255, 255, 255, 0.9);
-}
-
-.tank-hero-header .tank-credit-badge.free {
-	background-color: var(--accent-color);
-}
-
-.tank-hero-header .tank-credit-badge.starter {
-	background-color: var(--accent-color);
-}
-
-.tank-hero-header .tank-credit-badge.battle-pass {
-	background-color: var(--accent-color);
-}
-
-.tank-hero-header .tank-credit-badge.unknown {
-	background-color: var(--accent-color);
-}
-
-.tank-hero-header .tank-agents-display {
-	color: rgba(255, 255, 255, 0.8);
-	font-size: 0.85rem;
-}
-
-.tank-hero-header .map-views-counter {
-	color: rgba(255, 255, 255, 0.6);
-	font-size: 0.85rem;
-}
-
 .tank-hero-title {
 	font-size: 3rem;
 	font-weight: 800;
@@ -277,67 +217,7 @@
 	padding: 2rem 0;
 }
 
-.tank-meta {
-	display: flex;
-	align-items: center;
-	gap: 0.75rem;
-	margin-bottom: 1rem;
-	font-size: 0.9rem;
-	color: var(--text-secondary);
-	flex-wrap: wrap;
-}
-
-.tank-meta i {
-	margin-right: 0.25rem;
-}
-
-.tank-type-badge {
-	background-color: var(--accent-color);
-	color: white;
-	padding: 0.25rem 0.75rem;
-	border-radius: 1rem;
-	font-weight: bold;
-	font-size: 0.8rem;
-	text-transform: uppercase;
-	letter-spacing: 1px;
-}
-
-.tank-credit-badge {
-	background-color: var(--accent-color);
-	color: white;
-	padding: 0.25rem 0.75rem;
-	border-radius: 1rem;
-	font-weight: bold;
-	font-size: 0.8rem;
-	text-transform: uppercase;
-	letter-spacing: 1px;
-	display: inline-flex;
-	align-items: center;
-	gap: 0.4rem;
-}
-
-.tank-credit-badge i {
-	font-size: 0.7rem;
-	color: rgba(255, 255, 255, 0.9);
-}
-
-.tank-credit-badge.free {
-	background-color: var(--accent-color);
-}
-
-.tank-credit-badge.starter {
-	background-color: var(--accent-color);
-}
-
-.tank-credit-badge.battle-pass {
-	background-color: var(--accent-color);
-}
-
-.tank-credit-badge.unknown {
-	background-color: var(--accent-color);
-}
-
-/* TANK TABS SYSTEM */
+/* Tank Tabs System */
 .tank-tabs-nav {
 	display: flex;
 	flex-wrap: nowrap;
@@ -437,7 +317,7 @@
 	}
 }
 
-/* ===== CORE TAB SUB-SECTIONS ===== */
+/* Core Tab Sections */
 .core-subsection {
 	margin-bottom: 2rem;
 }
@@ -466,13 +346,11 @@
 		position: static;
 		flex-wrap: nowrap;
 		padding: 0.5rem;
-		/* keep gap: 0 from base */
 	}
 
 	.tank-tab-btn {
 		padding: 0.5rem 0.4rem;
 		font-size: 0.8rem;
-		/* keep flex: 1 1 0% from base so they stretch evenly */
 	}
 
 	.tank-tab-btn span {
@@ -1548,12 +1426,6 @@ p {
 		font-size: 0.7rem;
 	}
 
-	.tank-hero-header .tank-type-badge,
-	.tank-hero-header .tank-credit-badge {
-		font-size: 0.65rem;
-		padding: 0.15rem 0.5rem;
-	}
-
 	.action-buttons {
 		flex-direction: column;
 	}
@@ -2473,7 +2345,7 @@ p {
 	border-top-color: var(--bg-dark-secondary) !important;
 }
 
-/* ===== CHART PLACEHOLDER ===== */
+/* Chart Placeholder */
 .chart-placeholder {
 	display: flex;
 	flex-direction: column;
@@ -2521,7 +2393,7 @@ p {
 	color: var(--text-secondary);
 }
 
-/* ===== ABILITIES ===== */
+/* Abilities */
 .abilities-grid {
 	display: grid;
 	grid-template-columns: repeat(6, 1fr);
@@ -3217,7 +3089,6 @@ p {
 	}
 
 	.tank-model-viewer {
-		/* Ensure viewer stays behind header on mobile */
 		position: absolute;
 	}
 }
