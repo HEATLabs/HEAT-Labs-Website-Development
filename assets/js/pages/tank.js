@@ -2075,6 +2075,30 @@ function updateTankPageElements(tank) {
         tankImageContainer.src = tank.main;
         tankImageContainer.alt = `${tank.name} Tank Image`;
     }
+
+    // Role
+    const roleSpan = document.querySelector('.tank-quick-fact-size');
+    if (roleSpan) {
+        roleSpan.textContent = tank.type || 'Unknown';
+    }
+
+    // Price
+    const priceSpan = document.querySelector('.tank-quick-fact-terrain');
+    if (priceSpan) {
+        const creditBadge = getCreditBadge(tank.credits);
+        // Only append "Credits" if the raw value is a plain number
+        const rawCredits = String(tank.credits).replace(/,/g, '');
+        const isNumeric = /^\d+$/.test(rawCredits);
+        priceSpan.textContent = isNumeric
+            ? `${creditBadge.display} Credits`
+            : creditBadge.display;
+    }
+
+    // Nation
+    const nationSpan = document.querySelector('.tank-quick-fact-modes');
+    if (nationSpan) {
+        nationSpan.textContent = tank.nation || 'Unknown';
+    }
 }
 
 function initializeAgentModals() {
