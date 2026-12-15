@@ -3,7 +3,7 @@
     'use strict';
 
     // Toggle Snow Effects
-    const SNOW_ENABLED = false;
+    const SNOW_ENABLED = true;
 
     // Configuration
     const config = {
