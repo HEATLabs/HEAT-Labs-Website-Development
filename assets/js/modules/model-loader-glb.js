@@ -20,6 +20,18 @@ class ModelLoader {
 
         this.tankId = document.querySelector('meta[name="tank-id"]').content;
 
+        // SD / HD model switching
+        this.qualityIconBase = 'https://cdn5.heatlabs.net/icons/';
+        this.modelPathSD = null;
+        this.modelPathHD = null;
+        this.currentQuality = 'sd';
+        this.isSwitchingQuality = false;
+        this.modelCache = { sd: null, hd: null };
+        this.qualityBtn = null;
+        this.qualityIcon = null;
+        this.qualityLoadingElement = null;
+        this.gltfLoader = null;
+
         // Animation state (or just the helicopter mode)
         this.isRotating = false;
         this.rotationSpeed = 8; // degrees per second
@@ -697,8 +709,52 @@ class ModelLoader {
         controlsContainer.appendChild(xrayBtn);
         controlsContainer.appendChild(fullscreenBtn);
 
+        // SD / HD quality button
+        this.ensureQualityStyles();
+        const qualityBtn = document.createElement('button');
+        qualityBtn.className = 'model-control-btn model-quality-btn';
+        qualityBtn.disabled = true;
+        const qualityIcon = document.createElement('img');
+        qualityIcon.className = 'model-quality-icon';
+        qualityIcon.alt = 'Model quality';
+        qualityIcon.draggable = false;
+        qualityBtn.appendChild(qualityIcon);
+        qualityBtn.addEventListener('click', () => this.toggleQuality());
+        controlsContainer.appendChild(qualityBtn);
+        this.qualityBtn = qualityBtn;
+        this.qualityIcon = qualityIcon;
+
         this.container.appendChild(controlsContainer);
         this.controlsContainer = controlsContainer;
+
+        // Keep the icon in sync with the theme
+        this.updateQualityButton();
+        new MutationObserver(() => this.updateQualityButton())
+            .observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    ensureQualityStyles() {
+        if (document.getElementById('model-quality-styles')) return;
+        const style = document.createElement('style');
+        style.id = 'model-quality-styles';
+        style.textContent = `
+            .model-quality-icon {
+                width: 20px;
+                height: 20px;
+                object-fit: contain;
+                display: block;
+                pointer-events: none;
+                user-select: none;
+            }
+            .model-quality-btn.model-control-btn--unavailable {
+                opacity: 0.4;
+                cursor: not-allowed;
+            }
+            .model-quality-btn.model-control-btn--busy {
+                cursor: progress;
+            }
+        `;
+        document.head.appendChild(style);
     }
 
     // Fade the controls in
@@ -718,12 +774,15 @@ class ModelLoader {
             try {
                 const tank = tanksData.find(t => t.id.toString() === id.toString());
                 if (tank) {
-                    // Only SD for now
                     if (tank.modelSD) {
                         this.modelPath = tank.modelSD;
                     } else {
                         console.warn('No modelSD for tank ID:', id, '- using default model path');
                     }
+                    this.modelPathSD = this.modelPath;
+
+                    // HD is only stored here, it is NOT downloaded until the user clicks the SD / HD button
+                    this.modelPathHD = tank.modelHD || null;
                 }
             } catch (error){
                 console.error('Error in find ID: ',error);
@@ -734,6 +793,194 @@ class ModelLoader {
             console.error('Fetch Error: ',error);
 
         }
+    }
+
+    // GLB loading
+    loadGLB(url, onProgress) {
+        if (!this.gltfLoader) {
+            const loader = new THREE.GLTFLoader();
+            const dracoLoader = new THREE.DRACOLoader();
+            dracoLoader.setDecoderPath('https://www.gstatic.com/draco/v1/decoders/');
+            loader.setDRACOLoader(dracoLoader);
+            this.gltfLoader = loader;
+        }
+        return new Promise((resolve, reject) => {
+            this.gltfLoader.load(url, resolve, onProgress, reject);
+        });
+    }
+
+    isPlaceholderModel(url) {
+        if (!url) return true;
+        const file = url.split('?')[0].split('#')[0].split('/').pop().toLowerCase();
+        return file === 'placeholder.glb';
+    }
+
+    hasHDModel() {
+        return !!this.modelPathHD
+            && !this.isPlaceholderModel(this.modelPathHD)
+            && this.modelPathHD !== this.modelPathSD;
+    }
+
+    getThemeSuffix() {
+        // Dark is the site default
+        return document.documentElement.classList.contains('light-theme') ? 'light' : 'dark';
+    }
+
+    updateQualityButton() {
+        const btn = this.qualityBtn;
+        if (!btn) return;
+
+        const hasHD = this.hasHDModel();
+        const ready = !!this.model;
+        const busy = this.isSwitchingQuality;
+
+        btn.disabled = !hasHD || !ready || busy;
+        btn.classList.toggle('model-control-btn--unavailable', ready && !hasHD);
+        btn.classList.toggle('model-control-btn--busy', busy);
+        btn.classList.toggle('active', this.currentQuality === 'hd');
+
+        // Icon shows the quality that is currently displayed
+        const icon = this.qualityIcon;
+        if (icon) {
+            const src = `${this.qualityIconBase}${this.currentQuality.toUpperCase()}_${this.getThemeSuffix()}.png`;
+            if (icon.getAttribute('src') !== src) icon.setAttribute('src', src);
+        }
+
+        if (busy) {
+            btn.title = 'Loading model...';
+        } else if (!hasHD) {
+            btn.title = 'HD model not available for this tank';
+        } else {
+            btn.title = this.currentQuality === 'sd' ? 'Switch to HD model' : 'Switch to SD model';
+        }
+    }
+
+    toggleQuality() {
+        return this.setQuality(this.currentQuality === 'sd' ? 'hd' : 'sd');
+    }
+
+    async setQuality(quality) {
+        if (this.isSwitchingQuality || quality === this.currentQuality || !this.model) return;
+        if (quality === 'hd' && !this.hasHDModel()) return;
+
+        const label = quality.toUpperCase();
+        const url = quality === 'hd' ? this.modelPathHD : this.modelPathSD;
+        const needsLoad = !this.modelCache[quality];
+
+        this.isSwitchingQuality = true;
+        this.updateQualityButton();
+
+        try {
+            // Only download the model the first time it is requested
+            if (needsLoad) {
+                this.showQualityLoadingState(label);
+                const glb = await this.loadGLB(url, (xhr) => this.updateQualityProgress(xhr));
+                this.modelCache[quality] = this.centerModel(glb.scene);
+            }
+
+            const next = this.modelCache[quality];
+            const previous = this.model;
+
+            // X-ray is applied per model
+            const wasXray = this.xray;
+            if (wasXray) this.toggleXRay();
+
+            // Keep the current spin so the swap isn't visible as a jump
+            next.rotation.copy(previous.rotation);
+
+            this.scene.remove(previous);
+            this.scene.add(next);
+            this.model = next;
+            this.currentQuality = quality;
+
+            this.updateShadowCasting();
+            this.applyEnvIntensity();
+            if (wasXray) this.toggleXRay();
+
+            if (this.renderer && this.scene && this.camera) {
+                this.renderer.render(this.scene, this.camera);
+            }
+            await this.waitForNextFrame();
+            this.hideQualityLoadingState();
+        } catch (error) {
+            console.error(`Error loading ${label} model:`, error);
+            this.showQualityLoadingError(`Failed to load ${label} model`);
+        } finally {
+            this.isSwitchingQuality = false;
+            this.updateQualityButton();
+        }
+    }
+
+    // Quality switch overlay
+    showQualityLoadingState(label) {
+        this.hideQualityLoadingState(true);
+
+        const el = document.createElement('div');
+        el.className = 'model-loading model-loading--quality';
+        el.style.cssText = [
+            'position:absolute', 'top:0', 'left:0', 'width:100%', 'height:100%',
+            'display:flex', 'flex-direction:column', 'align-items:center', 'justify-content:center',
+            'background:rgba(10,10,10,0.6)', 'backdrop-filter:blur(4px)', '-webkit-backdrop-filter:blur(4px)',
+            'color:#fff', 'z-index:15', 'pointer-events:auto', 'opacity:0', 'transition:opacity 0.25s ease'
+        ].join(';');
+        el.innerHTML = `
+            <div class="model-loading-spinner"></div>
+            <p class="model-quality-loading-text">Loading ${label} Model...</p>
+            <div style="width:180px;height:4px;border-radius:2px;background:rgba(255,255,255,0.2);overflow:hidden;margin-top:6px;">
+                <div class="model-quality-loading-bar" style="width:0%;height:100%;background:var(--accent-color, #fff);transition:width 0.2s ease;"></div>
+            </div>
+        `;
+        this.container.appendChild(el);
+        this.qualityLoadingElement = el;
+        this.qualityLoadingLabel = label;
+
+        requestAnimationFrame(() => { el.style.opacity = '1'; });
+    }
+
+    updateQualityProgress(xhr) {
+        const el = this.qualityLoadingElement;
+        if (!el || !xhr) return;
+        const text = el.querySelector('.model-quality-loading-text');
+        const bar = el.querySelector('.model-quality-loading-bar');
+        const label = this.qualityLoadingLabel || '';
+
+        if (xhr.lengthComputable && xhr.total > 0) {
+            const pct = Math.min(100, Math.round((xhr.loaded / xhr.total) * 100));
+            if (bar) bar.style.width = pct + '%';
+            if (text) text.textContent = `Loading ${label} Model... ${pct}%`;
+        } else if (xhr.loaded) {
+            // Server didn't send a size
+            if (bar) bar.style.width = '100%';
+            if (text) text.textContent = `Loading ${label} Model... ${(xhr.loaded / 1048576).toFixed(1)} MB`;
+        }
+    }
+
+    showQualityLoadingError(message) {
+        const el = this.qualityLoadingElement;
+        if (!el) return;
+        const text = el.querySelector('.model-quality-loading-text');
+        const bar = el.querySelector('.model-quality-loading-bar');
+        const spinner = el.querySelector('.model-loading-spinner');
+        if (text) text.textContent = message;
+        if (bar) bar.style.width = '0%';
+        if (spinner) spinner.style.display = 'none';
+        setTimeout(() => this.hideQualityLoadingState(), 1800);
+    }
+
+    hideQualityLoadingState(immediate = false) {
+        const el = this.qualityLoadingElement;
+        if (!el) return;
+        this.qualityLoadingElement = null;
+
+        if (immediate) {
+            if (el.parentNode) el.parentNode.removeChild(el);
+            return;
+        }
+        el.style.opacity = '0';
+        el.style.pointerEvents = 'none';
+        setTimeout(() => {
+            if (el.parentNode) el.parentNode.removeChild(el);
+        }, 300);
     }
 
     // Wait for the next animation frame
@@ -748,15 +995,11 @@ class ModelLoader {
     async loadModel(){
         this.showLoadingState();
         try {
-            const loader = new THREE.GLTFLoader();
-            const dracoLoader = new THREE.DRACOLoader();
-            dracoLoader.setDecoderPath('https://www.gstatic.com/draco/v1/decoders/');
-            loader.setDRACOLoader(dracoLoader);
-            const glb = await new Promise((resolve, reject) => {
-                loader.load(this.modelPath, resolve, undefined, reject);
-            });
+            const glb = await this.loadGLB(this.modelPath);
             console.log(glb.scene);
             this.model = this.centerModel(glb.scene);
+            this.modelCache.sd = this.model;
+            this.currentQuality = 'sd';
 
             this.scene.add(this.model);
             this.updateShadowCasting();
@@ -778,6 +1021,7 @@ class ModelLoader {
             // Hide the spinner, then fade the controls in
             this.hideLoadingState();
             this.showControls();
+            this.updateQualityButton();
         } catch (error) {
             console.error('Error loading model:', error);
             this.hideLoadingState();
