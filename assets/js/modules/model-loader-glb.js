@@ -707,7 +707,6 @@ class ModelLoader {
         controlsContainer.appendChild(resetBtn);
         controlsContainer.appendChild(rotateBtn);
         controlsContainer.appendChild(xrayBtn);
-        controlsContainer.appendChild(fullscreenBtn);
 
         // SD / HD quality button
         this.ensureQualityStyles();
@@ -721,6 +720,7 @@ class ModelLoader {
         qualityBtn.appendChild(qualityIcon);
         qualityBtn.addEventListener('click', () => this.toggleQuality());
         controlsContainer.appendChild(qualityBtn);
+        controlsContainer.appendChild(fullscreenBtn);
         this.qualityBtn = qualityBtn;
         this.qualityIcon = qualityIcon;
 
