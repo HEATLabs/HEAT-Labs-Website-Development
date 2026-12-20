@@ -60,6 +60,9 @@ class ModelLoader {
         this.qualityLoadingElement = null;
         this.gltfLoader = null;
 
+        // Top right bar
+        this.topbar = null;
+
         // Toolbar buttons
         this.resetBtn = null;
         this.xrayBtn = null;
@@ -732,43 +735,45 @@ class ModelLoader {
     }
 
     createControlsUI() {
-        // Toolbar
+        // Bottom right toolbar
         const controlsContainer = document.createElement('div');
         controlsContainer.className = 'model-viewer-controls mv-controls-br model-viewer-controls--hidden';
         controlsContainer.style.opacity = '0';
         controlsContainer.style.pointerEvents = 'none';
 
-        // Reset view button
-        const resetBtn = document.createElement('button');
-        resetBtn.className = 'model-control-btn';
-        resetBtn.innerHTML = '<i class="fas fa-home"></i>';
-        resetBtn.title = 'Reset View';
-        resetBtn.addEventListener('click', () => this.resetView());
-        // X-ray toggle button
-        const xrayBtn = document.createElement('button');
-        xrayBtn.className = 'model-control-btn';
-        xrayBtn.innerHTML = '<i class="fa-regular fa-eye-slash"></i>';
-        xrayBtn.title = 'Toggle X-Ray (On)';
-        xrayBtn.addEventListener('click', () => this.toggleXRay());
         // Fullscreen button
         const fullscreenBtn = document.createElement('button');
-        fullscreenBtn.className = 'model-control-btn';
+        fullscreenBtn.type = 'button';
+        fullscreenBtn.className = 'mv-btn';
         fullscreenBtn.innerHTML = '<i class="fas fa-expand"></i>';
-        fullscreenBtn.title = 'Enter Fullscreen';
+        fullscreenBtn.dataset.mvTip = 'Enter fullscreen';
+        fullscreenBtn.setAttribute('aria-label', 'Enter fullscreen');
         fullscreenBtn.addEventListener('click', () => this.toggleFullscreen());
 
-        controlsContainer.appendChild(resetBtn);
-        controlsContainer.appendChild(xrayBtn);
         controlsContainer.appendChild(fullscreenBtn);
-
-        this.resetBtn = resetBtn;
-        this.xrayBtn = xrayBtn;
         this.fullscreenBtn = fullscreenBtn;
 
         this.container.appendChild(controlsContainer);
         this.controlsContainer = controlsContainer;
 
-        // SD / HD dropdown (top right) and turret dial (bottom left)
+        // Top right bar
+        const topbar = document.createElement('div');
+        topbar.className = 'mv-ui mv-topbar mv-ui--hidden';
+
+        const xrayBtn = document.createElement('button');
+        xrayBtn.type = 'button';
+        xrayBtn.className = 'mv-btn mv-xray-btn';
+        xrayBtn.innerHTML = '<i class="fa-regular fa-eye-slash"></i>';
+        xrayBtn.dataset.mvTip = 'X-Ray is off. Click to turn it on';
+        xrayBtn.setAttribute('aria-label', 'Toggle X-Ray');
+        xrayBtn.addEventListener('click', () => this.toggleXRay());
+
+        topbar.appendChild(xrayBtn);
+        this.container.appendChild(topbar);
+        this.topbar = topbar;
+        this.xrayBtn = xrayBtn;
+
+        // SD / HD dropdown
         this.createQualityDropdown();
         this.createTurretDial();
 
@@ -783,17 +788,17 @@ class ModelLoader {
             this.controlsContainer.style.opacity = '';
             this.controlsContainer.style.pointerEvents = '';
         }
-        [this.qualityDropdown, this.dialWrap].forEach((el) => {
+        [this.topbar, this.dialWrap].forEach((el) => {
             if (!el) return;
             void el.offsetWidth;
             el.classList.remove('mv-ui--hidden');
         });
     }
 
-    // SD / HD dropdown (top right)
+    // SD / HD dropdown
     createQualityDropdown() {
         const dropdown = document.createElement('div');
-        dropdown.className = 'mv-ui mv-quality mv-ui--hidden';
+        dropdown.className = 'mv-quality';
 
         const trigger = document.createElement('button');
         trigger.type = 'button';
@@ -831,7 +836,7 @@ class ModelLoader {
 
         dropdown.appendChild(trigger);
         dropdown.appendChild(menu);
-        this.container.appendChild(dropdown);
+        (this.topbar || this.container).appendChild(dropdown);
 
         this.qualityDropdown = dropdown;
         this.qualityTrigger = trigger;
@@ -862,8 +867,7 @@ class ModelLoader {
         const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
         const wrap = document.createElement('div');
-        wrap.className = 'mv-ui mv-dial-wrap mv-ui--hidden';
-        wrap.style.display = 'none';
+        wrap.className = 'mv-ui mv-dial-wrap mv-dial-wrap--no-rig mv-ui--hidden';
 
         // Compass ticks, 0 degrees (the hull front) is at the top
         let ticks = '';
@@ -886,6 +890,7 @@ class ModelLoader {
                 <div class="mv-dial" title="Drag the ring to turn the turret. Double-click to reset.">
                     <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
                         <circle class="mv-dial-ring" cx="60" cy="60" r="45.5"/>
+                        <circle class="mv-dial-ring-hl" cx="60" cy="60" r="45.5"/>
                         <circle class="mv-dial-disc" cx="60" cy="60" r="32"/>
                         <g>${ticks}</g>
                         <g class="mv-dial-heading"><line x1="60" y1="11" x2="60" y2="20"/></g>
@@ -907,14 +912,24 @@ class ModelLoader {
                     <span>&minus;</span>
                 </div>
             </div>
-            <div class="mv-dial-readout">
-                <span class="mv-read-turret-wrap">Turret<b class="mv-read-turret">000&deg;</b></span>
-                <span class="mv-read-gun-wrap">Gun<b class="mv-read-gun">+00.0&deg;</b></span>
+            <div class="mv-dial-footer">
+                <div class="mv-dial-readout">
+                    <span class="mv-read-turret-wrap">Turret<b class="mv-read-turret">000&deg;</b></span>
+                    <span class="mv-read-gun-wrap">Gun<b class="mv-read-gun">+00.0&deg;</b></span>
+                </div>
+                <button type="button" class="mv-btn mv-btn--sm mv-reset-btn" data-mv-tip="Reset camera, turret and gun" aria-label="Reset view">
+                    <svg class="mv-icon" viewBox="16 24 464 464" aria-hidden="true" focusable="false"><path fill="currentColor" d="M48.5 224L40 224c-13.3 0-24-10.7-24-24L16 72c0-9.7 5.8-18.5 14.8-22.2s19.3-1.7 26.2 5.2L98.6 96.6c87.6-86.5 228.7-86.2 315.8 1c87.5 87.5 87.5 229.3 0 316.8s-229.3 87.5-316.8 0c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0c62.5 62.5 163.8 62.5 226.3 0s62.5-163.8 0-226.3c-62.2-62.2-162.7-62.5-225.3-1L185 183c6.9 6.9 8.9 17.2 5.2 26.2s-12.5 14.8-22.2 14.8L48.5 224z"/></svg>
+                </button>
             </div>
         `;
 
         this.container.appendChild(wrap);
         this.dialWrap = wrap;
+
+        // Reset view button lives in the readout row
+        const resetBtn = wrap.querySelector('.mv-reset-btn');
+        resetBtn.addEventListener('click', () => this.resetView());
+        this.resetBtn = resetBtn;
 
         const dial = wrap.querySelector('.mv-dial');
         this.dialRefs = {
@@ -1069,7 +1084,8 @@ class ModelLoader {
         const wrap = this.dialWrap;
         if (!wrap) return;
         const rig = this.rig;
-        wrap.style.display = rig ? '' : 'none';
+        // Without a rig only the reset button stays visible
+        wrap.classList.toggle('mv-dial-wrap--no-rig', !rig);
         wrap.classList.toggle('mv-dial-wrap--no-gun', !(rig && rig.gun));
         wrap.classList.toggle('mv-dial-wrap--no-turret', !(rig && rig.turret));
         this.updateDialVisual();
@@ -1762,11 +1778,11 @@ class ModelLoader {
             if (this.xray) {
                 xrayBtn.classList.add('active');
                 xrayBtn.innerHTML = '<i class="fa-solid fa-eye"></i>';
-                xrayBtn.title = 'Toggle X-Ray (On)';
+                xrayBtn.dataset.mvTip = 'X-Ray is on. Click to turn it off';
             } else {
                 xrayBtn.classList.remove('active');
                 xrayBtn.innerHTML = '<i class="fa-regular fa-eye-slash"></i>';
-                xrayBtn.title = 'Toggle X-Ray (Off)';
+                xrayBtn.dataset.mvTip = 'X-Ray is off. Click to turn it on';
             }
         }
     }
@@ -1796,6 +1812,15 @@ class ModelLoader {
 
     }
 
+    updateFullscreenTip() {
+        const btn = this.fullscreenBtn;
+        if (!btn) return;
+        const isFs = this.container.classList.contains('fullscreen-model');
+        const tip = isFs ? 'Exit fullscreen' : 'Enter fullscreen';
+        btn.dataset.mvTip = tip;
+        btn.setAttribute('aria-label', tip);
+    }
+
     toggleFullscreen() {
         if (!document.fullscreenElement) {
             this.enterFullscreen();
@@ -1810,6 +1835,7 @@ class ModelLoader {
         this.originalHeight = this.container.clientHeight;
 
         this.container.classList.add('fullscreen-model');
+        this.updateFullscreenTip();
 
         if (this.container.requestFullscreen) {
             this.container.requestFullscreen();
@@ -1844,6 +1870,7 @@ class ModelLoader {
 
         // Remove fullscreen class
         this.container.classList.remove('fullscreen-model');
+        this.updateFullscreenTip();
 
         // Remove close button
         const closeBtn = this.container.querySelector('.fullscreen-close');
@@ -2030,6 +2057,9 @@ document.addEventListener('fullscreenchange', function() {
         if (modelLoader && modelLoader.restoreOriginalSize) {
             modelLoader.restoreOriginalSize();
         }
+        if (modelLoader && modelLoader.updateFullscreenTip) {
+            modelLoader.updateFullscreenTip();
+        }
     }
 });
 
@@ -2045,6 +2075,9 @@ document.addEventListener('webkitfullscreenchange', function() {
         const modelLoader = window.modelLoaderInstance;
         if (modelLoader && modelLoader.restoreOriginalSize) {
             modelLoader.restoreOriginalSize();
+        }
+        if (modelLoader && modelLoader.updateFullscreenTip) {
+            modelLoader.updateFullscreenTip();
         }
     }
 });
