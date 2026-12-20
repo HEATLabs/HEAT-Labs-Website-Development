@@ -1,0 +1,500 @@
+.mv-ui {
+	transition: opacity 0.35s ease;
+}
+
+.mv-ui--hidden {
+	opacity: 0;
+	pointer-events: none;
+}
+
+/* Toolbar */
+.model-viewer-controls.mv-controls-br {
+	position: absolute;
+	top: auto;
+	left: auto;
+	bottom: 16px;
+	right: 16px;
+	transform: none;
+	flex-direction: row;
+	flex-wrap: nowrap;
+	align-items: center;
+}
+
+/* SD / HD visual dropdown */
+.mv-quality {
+	position: absolute;
+	top: 75px;
+	right: 16px;
+	z-index: 7;
+	color: var(--text-primary);
+}
+
+@media (max-width: 1023px) {
+	.mv-quality {
+		top: 76px;
+	}
+}
+
+@media (max-width: 768px) {
+	.mv-quality {
+		top: 67px;
+	}
+}
+
+/* No navbar in fullscreen */
+.fullscreen-model .mv-quality {
+	top: 16px;
+	right: 16px;
+}
+
+.mv-quality-trigger {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 38px;
+	padding: 0 12px;
+	border-radius: 10px;
+	border: 1px solid var(--border-color);
+	background: var(--header-bg);
+	color: var(--text-primary);
+	box-shadow: var(--shadow);
+	backdrop-filter: blur(10px);
+	-webkit-backdrop-filter: blur(10px);
+	font-family: var(--font-body);
+	font-size: 13px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: border-color var(--transition-speed) ease;
+}
+
+.mv-quality-trigger:hover:not(:disabled),
+.mv-quality.is-open .mv-quality-trigger {
+	border-color: var(--accent-color);
+}
+
+.mv-quality-trigger:focus-visible,
+.mv-quality-item:focus-visible {
+	outline: 2px solid var(--accent-color);
+	outline-offset: 2px;
+}
+
+.mv-quality-trigger:disabled {
+	cursor: default;
+	opacity: 0.7;
+}
+
+.mv-quality-chevron {
+	font-size: 10px;
+	color: var(--text-secondary);
+	transition: transform var(--transition-speed) ease;
+}
+
+.mv-quality.is-open .mv-quality-chevron {
+	transform: rotate(180deg);
+}
+
+.mv-quality-spinner {
+	display: none;
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	border: 2px solid var(--border-color);
+	border-top-color: var(--accent-color);
+	animation: mv-spin 0.7s linear infinite;
+}
+
+.mv-quality.is-busy .mv-quality-spinner {
+	display: block;
+}
+
+.mv-quality.is-busy .mv-quality-chevron {
+	display: none;
+}
+
+.mv-quality.is-busy .mv-quality-trigger {
+	cursor: progress;
+}
+
+@keyframes mv-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+.mv-quality-menu {
+	position: absolute;
+	top: calc(100% + 8px);
+	right: 0;
+	min-width: 140px;
+	padding: 6px;
+	border-radius: 12px;
+	border: 1px solid var(--border-color);
+	background: var(--card-bg);
+	box-shadow: var(--shadow-lg);
+	opacity: 0;
+	visibility: hidden;
+	pointer-events: none;
+	transform: translateY(-6px) scale(0.98);
+	transform-origin: top right;
+	transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s;
+}
+
+.mv-quality.is-open .mv-quality-menu {
+	opacity: 1;
+	visibility: visible;
+	pointer-events: auto;
+	transform: none;
+}
+
+.mv-quality-item {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	width: 100%;
+	padding: 9px 10px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--text-primary);
+	font-family: var(--font-body);
+	text-align: left;
+	cursor: pointer;
+}
+
+.mv-quality-item:hover:not(:disabled) {
+	background: var(--bg-tertiary);
+}
+
+.mv-quality-item:disabled {
+	cursor: not-allowed;
+}
+
+.mv-quality-item:disabled .mv-q-name {
+	opacity: 0.45;
+}
+
+.mv-q-name {
+	font-size: 13px;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+/* Option tooltip */
+.mv-quality-item[data-mv-tip]::after {
+	content: attr(data-mv-tip);
+	position: absolute;
+	right: calc(100% + 16px);
+	top: 50%;
+	transform: translate(4px, -50%);
+	width: max-content;
+	max-width: 190px;
+	padding: 6px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--border-color);
+	background: var(--card-bg);
+	color: var(--text-primary);
+	box-shadow: var(--shadow-lg);
+	font-size: 11px;
+	font-weight: 400;
+	line-height: 1.4;
+	text-align: left;
+	white-space: normal;
+	opacity: 0;
+	visibility: hidden;
+	pointer-events: none;
+	transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s;
+}
+
+.mv-quality-item[data-mv-tip]:hover::after,
+.mv-quality-item[data-mv-tip]:focus-visible::after {
+	opacity: 1;
+	visibility: visible;
+	transform: translate(0, -50%);
+	transition-delay: 0.25s;
+}
+
+.mv-q-check {
+	font-size: 12px;
+	color: var(--accent-color);
+	opacity: 0;
+}
+
+.mv-quality-item.is-active .mv-q-check {
+	opacity: 1;
+}
+
+.mv-quality-item.is-active .mv-q-name {
+	color: var(--accent-color);
+}
+
+/* Turret and gun dial */
+.mv-dial-wrap {
+	position: absolute;
+	left: 16px;
+	bottom: 16px;
+	z-index: 6;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 14px;
+	color: var(--text-primary);
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.mv-dial-row {
+	position: relative;
+	display: flex;
+}
+
+.mv-dial {
+	position: relative;
+	width: 124px;
+	height: 124px;
+	border-radius: 50%;
+	border: 1px solid var(--border-color);
+	background: var(--header-bg);
+	box-shadow: var(--shadow);
+	backdrop-filter: blur(10px);
+	-webkit-backdrop-filter: blur(10px);
+	touch-action: none;
+	cursor: default;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.mv-dial.is-hover-turret {
+	cursor: grab;
+}
+
+.mv-dial.is-dragging-turret {
+	cursor: grabbing;
+}
+
+.mv-dial svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+}
+
+.mv-dial-ring {
+	fill: none;
+	stroke: var(--bg-tertiary);
+	stroke-width: 25;
+	transition: stroke var(--transition-speed) ease, stroke-opacity var(--transition-speed) ease;
+}
+
+.mv-dial.is-hover-turret .mv-dial-ring {
+	stroke: var(--accent-color);
+	stroke-opacity: 0.16;
+}
+
+.mv-dial.is-dragging-turret .mv-dial-ring {
+	stroke: var(--accent-color);
+	stroke-opacity: 0.28;
+}
+
+.mv-dial-disc {
+	fill: var(--bg-tertiary);
+	fill-opacity: 0.6;
+	stroke: var(--border-color);
+	stroke-width: 1;
+}
+
+.mv-dial-tick {
+	stroke: var(--text-secondary);
+	stroke-width: 1;
+	stroke-linecap: round;
+	opacity: 0.55;
+}
+
+.mv-dial-tick--major {
+	opacity: 0.9;
+	stroke-width: 1.4;
+}
+
+.mv-dial-tick--front {
+	stroke: var(--accent-color);
+	opacity: 1;
+	stroke-width: 2;
+}
+
+.mv-dial-heading line {
+	stroke: var(--accent-color);
+	stroke-width: 4;
+	stroke-linecap: round;
+}
+
+.mv-tank-track,
+.mv-tank-hull {
+	fill: var(--text-secondary);
+	fill-opacity: 0.35;
+}
+
+.mv-tank-body {
+	fill: var(--text-primary);
+	fill-opacity: 0.75;
+}
+
+.mv-tank-barrel {
+	fill: var(--accent-color);
+}
+
+/* Elevation slider */
+.mv-gauge {
+	position: absolute;
+	left: calc(100% + 14px);
+	top: 50%;
+	transform: translateY(-50%);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 3px;
+	box-sizing: border-box;
+	width: 26px;
+	height: 152px;
+	padding: 5px 0;
+	border: 1px solid var(--border-color);
+	border-radius: 13px;
+	background: var(--header-bg);
+	box-shadow: var(--shadow);
+	backdrop-filter: blur(10px);
+	-webkit-backdrop-filter: blur(10px);
+	font-size: 11px;
+	line-height: 1;
+	color: var(--text-secondary);
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.mv-gauge-track {
+	position: relative;
+	flex: 1;
+	width: 4px;
+	border-radius: 2px;
+	background: var(--border-color);
+	background: color-mix(in srgb, var(--text-secondary) 40%, transparent);
+	cursor: ns-resize;
+	touch-action: none;
+}
+
+.mv-gauge-track::before {
+	content: '';
+	position: absolute;
+	top: -4px;
+	bottom: -4px;
+	left: -11px;
+	right: -11px;
+}
+
+.mv-gauge-zero {
+	position: absolute;
+	left: -4px;
+	right: -4px;
+	height: 1px;
+	background: var(--text-secondary);
+	pointer-events: none;
+}
+
+.mv-gauge-dot {
+	position: absolute;
+	left: 50%;
+	top: 50%;
+	width: 14px;
+	height: 14px;
+	margin: -7px 0 0 -7px;
+	border-radius: 50%;
+	background: var(--accent-color);
+	box-shadow: 0 0 0 3px var(--header-bg);
+	cursor: grab;
+	transition: transform 0.12s ease;
+}
+
+.mv-gauge-track:hover .mv-gauge-dot,
+.mv-gauge.is-dragging .mv-gauge-dot {
+	transform: scale(1.2);
+}
+
+.mv-gauge.is-dragging .mv-gauge-dot {
+	cursor: grabbing;
+}
+
+.mv-dial-wrap--no-gun .mv-gauge {
+	display: none;
+}
+
+/* Turret and gun degree readout */
+.mv-dial-readout {
+	display: flex;
+	justify-content: center;
+	white-space: nowrap;
+	gap: 12px;
+	padding: 5px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--border-color);
+	background: var(--header-bg);
+	box-shadow: var(--shadow);
+	backdrop-filter: blur(10px);
+	-webkit-backdrop-filter: blur(10px);
+	font-size: 11px;
+	color: var(--text-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+.mv-dial-readout b {
+	margin-left: 4px;
+	color: var(--text-primary);
+	font-weight: 600;
+}
+
+.mv-dial-wrap--no-gun .mv-read-gun-wrap,
+.mv-dial-wrap--no-turret .mv-read-turret-wrap {
+	display: none;
+}
+
+@media (max-width: 600px) {
+	.model-viewer-controls.mv-controls-br {
+		bottom: 12px;
+		right: 12px;
+	}
+
+	.mv-quality {
+		right: 12px;
+	}
+
+	.mv-quality-trigger {
+		height: 34px;
+	}
+
+	.mv-dial-wrap {
+		left: 12px;
+		bottom: 12px;
+	}
+
+	.mv-dial {
+		width: 100px;
+		height: 100px;
+	}
+
+	.mv-gauge {
+		height: 128px;
+	}
+
+	.mv-dial-readout {
+		gap: 8px;
+		padding: 4px 8px;
+		font-size: 10px;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.mv-ui,
+	.mv-quality-menu,
+	.mv-quality-chevron,
+	.mv-dial-ring,
+	.mv-gauge-dot {
+		transition: none;
+	}
+}

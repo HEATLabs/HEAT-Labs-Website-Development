@@ -21,20 +21,79 @@ class ModelLoader {
         this.tankId = document.querySelector('meta[name="tank-id"]').content;
 
         // SD / HD model switching
-        this.qualityIconBase = 'https://cdn5.heatlabs.net/icons/';
         this.modelPathSD = null;
         this.modelPathHD = null;
         this.currentQuality = 'sd';
         this.isSwitchingQuality = false;
         this.modelCache = { sd: null, hd: null };
-        this.qualityBtn = null;
-        this.qualityIcon = null;
+        this.qualityOptions = [
+            {
+                id: 'sd',
+                name: 'SD Model',
+                tip: 'Standard detail, loads faster',
+                unavailableTip: 'Standard visual model is not available for this tank yet.',
+                available: () => true,
+                path: () => this.modelPathSD
+            },
+            {
+                id: 'hd',
+                name: 'HD Model',
+                tip: 'High detail, larger download',
+                unavailableTip: 'High detail visual model is not available for this tank yet.',
+                available: () => this.hasHDModel(),
+                path: () => this.modelPathHD
+            },
+            {
+                id: 'armor',
+                name: 'Armor View',
+                tip: 'Placeholder',
+                unavailableTip: 'Armor View is not available for this tank yet.',
+                available: () => false,
+                path: () => null
+            }
+        ];
+        this.qualityDropdown = null;
+        this.qualityTrigger = null;
+        this.qualityTriggerLabel = null;
+        this.qualityMenu = null;
+        this.qualityItems = {};
         this.qualityLoadingElement = null;
         this.gltfLoader = null;
 
-        // Animation state (or just the helicopter mode)
-        this.isRotating = false;
-        this.rotationSpeed = 8; // degrees per second
+        // Toolbar buttons
+        this.resetBtn = null;
+        this.xrayBtn = null;
+        this.fullscreenBtn = null;
+
+        // Turret / gun rig
+        this.rigConfig = {
+            // Exact node names from the GLB (checked first).
+            turretNames: [],
+            gunNames: [],
+
+            // Auto-detection patterns, used when no exact name is given
+            turretPattern: /turret/i,
+            turretExclude: /gun|barrel|cannon|mantlet|coax|machine|smoke|(^|[^a-z])mg([^a-z]|$)/i,
+            gunPattern: /gun|cannon|barrel/i,
+            gunExclude: /machine|coax|smoke|launcher|loader|commander|sight|hatch|(^|[^a-z])mg([^a-z]|$)/i,
+
+            // Gun elevation limits in degrees
+            gunMinDeg: -8,
+            gunMaxDeg: 18,
+
+            // How quickly the model follows the dial
+            smoothing: 14
+        };
+        this.rig = null;
+        this.turretAngle = 0;
+        this.turretTarget = 0;
+        this.gunAngle = 0;
+        this.gunTarget = 0;
+        this.dialWrap = null;
+        this.dialRefs = null;
+        this.dialDrag = null;
+        this.gaugeDrag = null;
+        this.lastDialTap = 0;
 
         this.mixer = null;
         this.clock = new THREE.Clock();
@@ -673,9 +732,9 @@ class ModelLoader {
     }
 
     createControlsUI() {
-        // Create controls container
+        // Toolbar
         const controlsContainer = document.createElement('div');
-        controlsContainer.className = 'model-viewer-controls model-viewer-controls--hidden';
+        controlsContainer.className = 'model-viewer-controls mv-controls-br model-viewer-controls--hidden';
         controlsContainer.style.opacity = '0';
         controlsContainer.style.pointerEvents = 'none';
 
@@ -685,12 +744,6 @@ class ModelLoader {
         resetBtn.innerHTML = '<i class="fas fa-home"></i>';
         resetBtn.title = 'Reset View';
         resetBtn.addEventListener('click', () => this.resetView());
-        // Rotate toggle button
-        const rotateBtn = document.createElement('button');
-        rotateBtn.className = 'model-control-btn';
-        rotateBtn.innerHTML = '<i class="fas fa-sync-alt"></i>';
-        rotateBtn.title = 'Toggle Auto Rotation';
-        rotateBtn.addEventListener('click', () => this.toggleRotation());
         // X-ray toggle button
         const xrayBtn = document.createElement('button');
         xrayBtn.className = 'model-control-btn';
@@ -705,65 +758,567 @@ class ModelLoader {
         fullscreenBtn.addEventListener('click', () => this.toggleFullscreen());
 
         controlsContainer.appendChild(resetBtn);
-        controlsContainer.appendChild(rotateBtn);
         controlsContainer.appendChild(xrayBtn);
-
-        // SD / HD quality button
-        this.ensureQualityStyles();
-        const qualityBtn = document.createElement('button');
-        qualityBtn.className = 'model-control-btn model-quality-btn';
-        qualityBtn.disabled = true;
-        const qualityIcon = document.createElement('img');
-        qualityIcon.className = 'model-quality-icon';
-        qualityIcon.alt = 'Model quality';
-        qualityIcon.draggable = false;
-        qualityBtn.appendChild(qualityIcon);
-        qualityBtn.addEventListener('click', () => this.toggleQuality());
-        controlsContainer.appendChild(qualityBtn);
         controlsContainer.appendChild(fullscreenBtn);
-        this.qualityBtn = qualityBtn;
-        this.qualityIcon = qualityIcon;
+
+        this.resetBtn = resetBtn;
+        this.xrayBtn = xrayBtn;
+        this.fullscreenBtn = fullscreenBtn;
 
         this.container.appendChild(controlsContainer);
         this.controlsContainer = controlsContainer;
 
-        // Keep the icon in sync with the theme
-        this.updateQualityButton();
-        new MutationObserver(() => this.updateQualityButton())
-            .observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    }
+        // SD / HD dropdown (top right) and turret dial (bottom left)
+        this.createQualityDropdown();
+        this.createTurretDial();
 
-    ensureQualityStyles() {
-        if (document.getElementById('model-quality-styles')) return;
-        const style = document.createElement('style');
-        style.id = 'model-quality-styles';
-        style.textContent = `
-            .model-quality-icon {
-                width: 20px;
-                height: 20px;
-                object-fit: contain;
-                display: block;
-                pointer-events: none;
-                user-select: none;
-            }
-            .model-quality-btn.model-control-btn--unavailable {
-                opacity: 0.4;
-                cursor: not-allowed;
-            }
-            .model-quality-btn.model-control-btn--busy {
-                cursor: progress;
-            }
-        `;
-        document.head.appendChild(style);
+        this.updateQualityButton();
     }
 
     // Fade the controls in
     showControls() {
-        if (!this.controlsContainer) return;
-        void this.controlsContainer.offsetWidth;
-        this.controlsContainer.classList.remove('model-viewer-controls--hidden');
-        this.controlsContainer.style.opacity = '';
-        this.controlsContainer.style.pointerEvents = '';
+        if (this.controlsContainer) {
+            void this.controlsContainer.offsetWidth;
+            this.controlsContainer.classList.remove('model-viewer-controls--hidden');
+            this.controlsContainer.style.opacity = '';
+            this.controlsContainer.style.pointerEvents = '';
+        }
+        [this.qualityDropdown, this.dialWrap].forEach((el) => {
+            if (!el) return;
+            void el.offsetWidth;
+            el.classList.remove('mv-ui--hidden');
+        });
+    }
+
+    // SD / HD dropdown (top right)
+    createQualityDropdown() {
+        const dropdown = document.createElement('div');
+        dropdown.className = 'mv-ui mv-quality mv-ui--hidden';
+
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'mv-quality-trigger';
+        trigger.disabled = true;
+        trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.innerHTML = `
+            <span class="mv-quality-label">SD Visual</span>
+            <span class="mv-quality-spinner"></span>
+            <i class="fas fa-chevron-down mv-quality-chevron"></i>
+        `;
+        trigger.addEventListener('click', () => this.toggleQualityMenu());
+
+        const menu = document.createElement('div');
+        menu.className = 'mv-quality-menu';
+        menu.setAttribute('role', 'listbox');
+
+        this.qualityOptions.forEach((opt) => {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'mv-quality-item';
+            item.setAttribute('role', 'option');
+            item.innerHTML = `
+                <span class="mv-q-name">${opt.name}</span>
+                <i class="fas fa-check mv-q-check"></i>
+            `;
+            item.addEventListener('click', () => {
+                this.toggleQualityMenu(false);
+                this.setQuality(opt.id);
+            });
+            menu.appendChild(item);
+            this.qualityItems[opt.id] = item;
+        });
+
+        dropdown.appendChild(trigger);
+        dropdown.appendChild(menu);
+        this.container.appendChild(dropdown);
+
+        this.qualityDropdown = dropdown;
+        this.qualityTrigger = trigger;
+        this.qualityTriggerLabel = trigger.querySelector('.mv-quality-label');
+        this.qualityMenu = menu;
+
+        // Close on outside click / Escape
+        document.addEventListener('pointerdown', (e) => {
+            if (!dropdown.contains(e.target)) this.toggleQualityMenu(false);
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') this.toggleQualityMenu(false);
+        });
+    }
+
+    toggleQualityMenu(force) {
+        const dropdown = this.qualityDropdown;
+        if (!dropdown) return;
+        const open = force !== undefined ? !!force : !dropdown.classList.contains('is-open');
+        if (open && this.qualityTrigger.disabled) return;
+        dropdown.classList.toggle('is-open', open);
+        this.qualityTrigger.setAttribute('aria-expanded', String(open));
+    }
+
+    // Turret and gun dial (bottom left)
+    createTurretDial() {
+        const cfg = this.rigConfig;
+        const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+        const wrap = document.createElement('div');
+        wrap.className = 'mv-ui mv-dial-wrap mv-ui--hidden';
+        wrap.style.display = 'none';
+
+        // Compass ticks, 0 degrees (the hull front) is at the top
+        let ticks = '';
+        for (let i = 0; i < 24; i++) {
+            const a = (i * 15) * Math.PI / 180;
+            const major = i % 6 === 0;
+            const mid = i % 2 === 0;
+            const outer = 56;
+            const inner = outer - (major ? 7 : (mid ? 4.5 : 3));
+            const x1 = (60 + Math.sin(a) * outer).toFixed(2);
+            const y1 = (60 - Math.cos(a) * outer).toFixed(2);
+            const x2 = (60 + Math.sin(a) * inner).toFixed(2);
+            const y2 = (60 - Math.cos(a) * inner).toFixed(2);
+            const cls = 'mv-dial-tick' + (major ? ' mv-dial-tick--major' : '') + (i === 0 ? ' mv-dial-tick--front' : '');
+            ticks += `<line class="${cls}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+        }
+
+        wrap.innerHTML = `
+            <div class="mv-dial-row">
+                <div class="mv-dial" title="Drag the ring to turn the turret. Double-click to reset.">
+                    <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+                        <circle class="mv-dial-ring" cx="60" cy="60" r="45.5"/>
+                        <circle class="mv-dial-disc" cx="60" cy="60" r="32"/>
+                        <g>${ticks}</g>
+                        <g class="mv-dial-heading"><line x1="60" y1="11" x2="60" y2="20"/></g>
+                        <rect class="mv-tank-track" x="45" y="42" width="5" height="36" rx="1.6"/>
+                        <rect class="mv-tank-track" x="70" y="42" width="5" height="36" rx="1.6"/>
+                        <rect class="mv-tank-hull" x="49" y="43" width="22" height="34" rx="4"/>
+                        <g class="mv-tank-turret">
+                            <rect class="mv-tank-barrel" x="58.6" y="33" width="2.8" height="27" rx="1.2"/>
+                            <ellipse class="mv-tank-body" cx="60" cy="60" rx="8.5" ry="9.5"/>
+                        </g>
+                    </svg>
+                </div>
+                <div class="mv-gauge" aria-hidden="true">
+                    <span>+</span>
+                    <div class="mv-gauge-track">
+                        <div class="mv-gauge-zero"></div>
+                        <div class="mv-gauge-dot"></div>
+                    </div>
+                    <span>&minus;</span>
+                </div>
+            </div>
+            <div class="mv-dial-readout">
+                <span class="mv-read-turret-wrap">Turret<b class="mv-read-turret">000&deg;</b></span>
+                <span class="mv-read-gun-wrap">Gun<b class="mv-read-gun">+00.0&deg;</b></span>
+            </div>
+        `;
+
+        this.container.appendChild(wrap);
+        this.dialWrap = wrap;
+
+        const dial = wrap.querySelector('.mv-dial');
+        this.dialRefs = {
+            dial,
+            heading: wrap.querySelector('.mv-dial-heading'),
+            turret: wrap.querySelector('.mv-tank-turret'),
+            dot: wrap.querySelector('.mv-gauge-dot'),
+            zero: wrap.querySelector('.mv-gauge-zero'),
+            turretRead: wrap.querySelector('.mv-read-turret'),
+            gunRead: wrap.querySelector('.mv-read-gun')
+        };
+
+        // Zero line on the elevation gauge
+        const range = cfg.gunMaxDeg - cfg.gunMinDeg;
+        this.dialRefs.zero.style.top = ((cfg.gunMaxDeg / range) * 100) + '%';
+
+        // Pointer geometry
+        const geometry = () => {
+            const r = dial.getBoundingClientRect();
+            return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, R: r.width / 2 };
+        };
+        // The outer ring turns the turret, the inner disc moves the gun
+        const zoneAt = (e) => {
+            const g = geometry();
+            return Math.hypot(e.clientX - g.cx, e.clientY - g.cy) / g.R > 0.55 ? 'turret' : 'gun';
+        };
+        const angleAt = (e, g) => Math.atan2(e.clientX - g.cx, -(e.clientY - g.cy)) * 180 / Math.PI;
+
+        const clearHover = () => dial.classList.remove('is-hover-turret');
+
+        dial.addEventListener('pointerdown', (e) => {
+            if (e.button !== undefined && e.button !== 0) return;
+            if (!this.rig) return;
+            // Only the outer ring is interactive, the centre is just decoration
+            if (zoneAt(e) !== 'turret' || !this.rig.turret) return;
+            const zone = 'turret';
+
+            e.preventDefault();
+            e.stopPropagation();
+            try { dial.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+
+            const g = geometry();
+            this.dialDrag = {
+                id: e.pointerId,
+                zone,
+                lastAngle: angleAt(e, g),
+                startX: e.clientX,
+                startY: e.clientY,
+                moved: false
+            };
+            clearHover();
+            dial.classList.add('is-dragging-' + zone);
+        });
+
+        dial.addEventListener('pointermove', (e) => {
+            const drag = this.dialDrag;
+            if (!drag || drag.id !== e.pointerId) {
+                // Hover feedback (mouse only)
+                if (!drag && this.rig && e.pointerType === 'mouse') {
+                    dial.classList.toggle('is-hover-turret', zoneAt(e) === 'turret' && !!this.rig.turret);
+                }
+                return;
+            }
+
+            if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 4) drag.moved = true;
+            const g = geometry();
+
+            // Follow the pointer around the ring using the change in angle, so nothing jumps on press
+            const a = angleAt(e, g);
+            let d = a - drag.lastAngle;
+            if (d > 180) d -= 360;
+            else if (d < -180) d += 360;
+            drag.lastAngle = a;
+            this.turretTarget += d;
+        });
+
+        const endDrag = (e) => {
+            const drag = this.dialDrag;
+            if (!drag || (e && drag.id !== e.pointerId)) return;
+            this.dialDrag = null;
+            dial.classList.remove('is-dragging-turret');
+            try { dial.releasePointerCapture(drag.id); } catch (err) { /* ignore */ }
+
+            // Keep the numbers small without any visible change
+            const shift = (((this.turretTarget % 360) + 360) % 360) - this.turretTarget;
+            this.turretTarget += shift;
+            this.turretAngle += shift;
+
+            // Double click / double tap resets the turret and gun
+            if (!drag.moved) {
+                const now = performance.now();
+                if (now - this.lastDialTap < 320) {
+                    this.lastDialTap = 0;
+                    this.resetRig();
+                } else {
+                    this.lastDialTap = now;
+                }
+            }
+        };
+        dial.addEventListener('pointerup', endDrag);
+        dial.addEventListener('pointercancel', endDrag);
+        dial.addEventListener('pointerleave', clearHover);
+        dial.addEventListener('contextmenu', (e) => e.preventDefault());
+
+        // Elevation slider
+        const gauge = wrap.querySelector('.mv-gauge');
+        const track = wrap.querySelector('.mv-gauge-track');
+        const valueAt = (clientY, offset) => {
+            const r = track.getBoundingClientRect();
+            const t = clamp((clientY - offset - r.top) / r.height, 0, 1);
+            return cfg.gunMaxDeg - t * (cfg.gunMaxDeg - cfg.gunMinDeg);
+        };
+
+        track.addEventListener('pointerdown', (e) => {
+            if (e.button !== undefined && e.button !== 0) return;
+            if (!this.rig || !this.rig.gun) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+            try { track.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+
+            // Grabbing the handle keeps it where it is, pressing elsewhere on the track moves it there
+            const handle = this.dialRefs.dot.getBoundingClientRect();
+            const handleY = handle.top + handle.height / 2;
+            const offset = Math.abs(e.clientY - handleY) <= handle.height / 2 + 4 ? e.clientY - handleY : 0;
+
+            this.gaugeDrag = { id: e.pointerId, offset };
+            gauge.classList.add('is-dragging');
+            this.gunTarget = valueAt(e.clientY, offset);
+        });
+
+        track.addEventListener('pointermove', (e) => {
+            const drag = this.gaugeDrag;
+            if (!drag || drag.id !== e.pointerId) return;
+            this.gunTarget = valueAt(e.clientY, drag.offset);
+        });
+
+        const endGauge = (e) => {
+            const drag = this.gaugeDrag;
+            if (!drag || drag.id !== e.pointerId) return;
+            this.gaugeDrag = null;
+            gauge.classList.remove('is-dragging');
+            try { track.releasePointerCapture(drag.id); } catch (err) { /* ignore */ }
+        };
+        track.addEventListener('pointerup', endGauge);
+        track.addEventListener('pointercancel', endGauge);
+        track.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+
+    // Shows or hides the dial depending on what the current model offers
+    refreshDialState() {
+        const wrap = this.dialWrap;
+        if (!wrap) return;
+        const rig = this.rig;
+        wrap.style.display = rig ? '' : 'none';
+        wrap.classList.toggle('mv-dial-wrap--no-gun', !(rig && rig.gun));
+        wrap.classList.toggle('mv-dial-wrap--no-turret', !(rig && rig.turret));
+        this.updateDialVisual();
+    }
+
+    updateDialVisual() {
+        const refs = this.dialRefs;
+        if (!refs) return;
+        const cfg = this.rigConfig;
+        const t = this.turretAngle;
+        const g = this.gunAngle;
+
+        refs.heading.setAttribute('transform', `rotate(${t.toFixed(2)} 60 60)`);
+        refs.turret.setAttribute('transform', `rotate(${t.toFixed(2)} 60 60)`);
+
+        const span = cfg.gunMaxDeg - cfg.gunMinDeg;
+        const pct = ((cfg.gunMaxDeg - Math.min(cfg.gunMaxDeg, Math.max(cfg.gunMinDeg, g))) / span) * 100;
+        refs.dot.style.top = pct + '%';
+
+        const wrapped = ((t % 360) + 360) % 360;
+        refs.turretRead.textContent = String(Math.round(wrapped) % 360).padStart(3, '0') + '\u00b0';
+        refs.gunRead.textContent = (g < -0.05 ? '\u2212' : '+') + Math.abs(g).toFixed(1).padStart(4, '0') + '\u00b0';
+    }
+
+    // Turret / gun rig
+    isAncestor(ancestor, node) {
+        let p = node ? node.parent : null;
+        while (p) {
+            if (p === ancestor) return true;
+            p = p.parent;
+        }
+        return false;
+    }
+
+    // Finds a node by exact name first, then by pattern. The shallowest match wins.
+    findRigNode(model, { names = [], pattern, exclude = null, within = null }) {
+        for (const n of names) {
+            const found = model.getObjectByName(n);
+            if (found && found !== model) return found;
+        }
+        const root = within || model;
+        let best = null;
+        let bestDepth = Infinity;
+        root.traverse((o) => {
+            if (o === model || o === within || !o.name) return;
+            if (!pattern.test(o.name) || (exclude && exclude.test(o.name))) return;
+            let depth = 0;
+            let p = o;
+            while (p && p !== root) { depth++; p = p.parent; }
+            if (depth < bestDepth) {
+                best = o;
+                bestDepth = depth;
+            }
+        });
+        return best;
+    }
+
+    // Bounding box of a node's meshes, optionally leaving out one sub-tree (the gun)
+    getBoxExcluding(root, exclude) {
+        const box = new THREE.Box3();
+        const tmp = new THREE.Box3();
+        root.traverse((o) => {
+            if (!o.isMesh) return;
+            if (exclude && (o === exclude || this.isAncestor(exclude, o))) return;
+            tmp.setFromObject(o);
+            if (!tmp.isEmpty()) box.union(tmp);
+        });
+        return box;
+    }
+
+    // Turns a world-space axis and pivot into the parent space of the node, and remembers the rest pose
+    makeRigPart(node, axisModel, pivotWorld, model) {
+        const parent = node.parent;
+        const modelQuat = model.getWorldQuaternion(new THREE.Quaternion());
+        const parentQuat = parent.getWorldQuaternion(new THREE.Quaternion());
+
+        const axis = axisModel.clone().applyQuaternion(modelQuat).applyQuaternion(parentQuat.invert()).normalize();
+        const pivot = parent.worldToLocal(pivotWorld.clone());
+
+        return {
+            node,
+            axis,
+            pivot,
+            baseQuat: node.quaternion.clone(),
+            basePos: node.position.clone(),
+            q: new THREE.Quaternion()
+        };
+    }
+
+    // Finds the turret and gun in a model and prepares them to be rotated. Result is cached on the model.
+    setupTurretRig(model) {
+        if (!model) return null;
+        if (model.userData.mvRig !== undefined) return model.userData.mvRig;
+
+        const cfg = this.rigConfig;
+        model.updateMatrixWorld(true);
+
+        const turretNode = this.findRigNode(model, {
+            names: cfg.turretNames,
+            pattern: cfg.turretPattern,
+            exclude: cfg.turretExclude
+        });
+
+        let gunNode = this.findRigNode(model, {
+            names: cfg.gunNames,
+            pattern: cfg.gunPattern,
+            exclude: cfg.gunExclude,
+            within: turretNode
+        }) || this.findRigNode(model, {
+            names: cfg.gunNames,
+            pattern: cfg.gunPattern,
+            exclude: cfg.gunExclude
+        });
+
+        // The gun must be a separate node that does not contain the turret
+        if (gunNode && turretNode && (gunNode === turretNode || this.isAncestor(gunNode, turretNode))) {
+            gunNode = null;
+        }
+
+        const up = new THREE.Vector3(0, 1, 0);
+        let turret = null;
+        let gun = null;
+        let turretPivotWorld = null;
+
+        // Turret
+        if (turretNode) {
+            const box = this.getBoxExcluding(turretNode, gunNode);
+            const origin = turretNode.getWorldPosition(new THREE.Vector3());
+            turretPivotWorld = origin.clone();
+
+            // Use the node origin when it sits near the middle of the turret, otherwise the middle of the turret body
+            if (!box.isEmpty()) {
+                const center = box.getCenter(new THREE.Vector3());
+                const size = box.getSize(new THREE.Vector3());
+                const tolerance = Math.max(size.x, size.z) * 0.25;
+                if (Math.hypot(origin.x - center.x, origin.z - center.z) > tolerance) {
+                    turretPivotWorld.set(center.x, origin.y, center.z);
+                }
+            }
+            turret = this.makeRigPart(turretNode, up.clone().negate(), turretPivotWorld, model);
+        }
+
+        // Gun
+        if (gunNode) {
+            // Make the gun follow the turret when it is not already part of it
+            if (turretNode && !this.isAncestor(turretNode, gunNode)) {
+                turretNode.attach(gunNode);
+                model.updateMatrixWorld(true);
+            }
+
+            const gunBox = new THREE.Box3().setFromObject(gunNode);
+            const size = gunBox.getSize(new THREE.Vector3());
+            const key = size.x >= size.z ? 'x' : 'z';
+            const length = Math.max(size.x, size.z) || 1;
+
+            // The end of the gun that is furthest from the turret centre is the muzzle
+            const ref = turretPivotWorld || new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3());
+            const sign = (gunBox.max[key] - ref[key]) >= (ref[key] - gunBox.min[key]) ? 1 : -1;
+            const rear = sign > 0 ? gunBox.min[key] : gunBox.max[key];
+
+            const forward = new THREE.Vector3();
+            forward[key] = sign;
+            // Positive angle raises the muzzle
+            const pitchAxis = forward.clone().cross(up).normalize();
+
+            // Use the node origin when it is near the back of the gun, otherwise estimate it
+            const origin = gunNode.getWorldPosition(new THREE.Vector3());
+            const along = ((origin[key] - rear) * sign) / length;
+            const inside = gunBox.clone().expandByScalar(length * 0.05).containsPoint(origin);
+            let pivotWorld;
+            if (inside && along >= -0.05 && along <= 0.35) {
+                pivotWorld = origin;
+            } else {
+                pivotWorld = gunBox.getCenter(new THREE.Vector3());
+                pivotWorld[key] = rear + sign * length * 0.12;
+            }
+            gun = this.makeRigPart(gunNode, pitchAxis, pivotWorld, model);
+        }
+
+        const rig = (turret || gun) ? { turret, gun } : null;
+        model.userData.mvRig = rig;
+
+        if (rig) {
+            console.info('[ModelLoader] Turret rig ready:', {
+                turret: turretNode ? turretNode.name : null,
+                gun: gunNode ? gunNode.name : null
+            });
+        } else {
+            const names = [];
+            model.traverse((o) => { if (o !== model && o.name) names.push(o.name); });
+            console.info('[ModelLoader] No turret or gun node found, the turret dial is hidden. ' +
+                'Set rigConfig.turretNames / rigConfig.gunNames to one of these node names:', names.slice(0, 120));
+        }
+        return rig;
+    }
+
+    poseRigPart(part, radians) {
+        part.q.setFromAxisAngle(part.axis, radians);
+        part.node.quaternion.copy(part.q).multiply(part.baseQuat);
+        part.node.position.copy(part.basePos).sub(part.pivot).applyQuaternion(part.q).add(part.pivot);
+    }
+
+    applyRigPose() {
+        const rig = this.rig;
+        if (!rig) return;
+        if (rig.turret) this.poseRigPart(rig.turret, THREE.MathUtils.degToRad(this.turretAngle));
+        if (rig.gun) this.poseRigPart(rig.gun, THREE.MathUtils.degToRad(this.gunAngle));
+    }
+
+    // Eases the model toward the dial every frame
+    updateRig(delta) {
+        if (!this.rig) return;
+
+        const cfg = this.rigConfig;
+        this.gunTarget = Math.min(cfg.gunMaxDeg, Math.max(cfg.gunMinDeg, this.gunTarget));
+
+        const k = 1 - Math.exp(-delta * cfg.smoothing);
+        const step = (current, target) => {
+            const d = target - current;
+            return Math.abs(d) < 0.005 ? target : current + d * k;
+        };
+        const t = step(this.turretAngle, this.turretTarget);
+        const g = step(this.gunAngle, this.gunTarget);
+
+        if (t !== this.turretAngle || g !== this.gunAngle) {
+            this.turretAngle = t;
+            this.gunAngle = g;
+            this.applyRigPose();
+            this.updateDialVisual();
+            this.syncBoundingBoxes();
+        }
+    }
+
+    // Sends the turret and gun back to their original pose by the shortest way round
+    resetRig() {
+        const shift = (((this.turretTarget + 180) % 360 + 360) % 360 - 180) - this.turretTarget;
+        this.turretTarget += shift;
+        this.turretAngle += shift;
+        this.turretTarget = 0;
+        this.gunTarget = Math.min(this.rigConfig.gunMaxDeg, Math.max(this.rigConfig.gunMinDeg, 0));
+    }
+
+    // X-ray module outlines follow their meshes
+    syncBoundingBoxes() {
+        this.boundingBoxes.forEach(line => {
+            const child = line.userData.child;
+            child.getWorldPosition(line.position);
+            child.getWorldQuaternion(line.quaternion);
+        });
     }
 
     async fetchModel(id) {
@@ -821,38 +1376,34 @@ class ModelLoader {
             && this.modelPathHD !== this.modelPathSD;
     }
 
-    getThemeSuffix() {
-        // Dark is the site default
-        return document.documentElement.classList.contains('light-theme') ? 'light' : 'dark';
-    }
-
     updateQualityButton() {
-        const btn = this.qualityBtn;
-        if (!btn) return;
+        const dropdown = this.qualityDropdown;
+        if (!dropdown) return;
 
-        const hasHD = this.hasHDModel();
         const ready = !!this.model;
         const busy = this.isSwitchingQuality;
 
-        btn.disabled = !hasHD || !ready || busy;
-        btn.classList.toggle('model-control-btn--unavailable', ready && !hasHD);
-        btn.classList.toggle('model-control-btn--busy', busy);
-        btn.classList.toggle('active', this.currentQuality === 'hd');
+        dropdown.classList.toggle('is-busy', busy);
+        this.qualityTrigger.disabled = !ready || busy;
+        this.qualityTrigger.setAttribute('aria-label', busy ? 'Loading model' : 'Model quality');
+        if (!ready || busy) this.toggleQualityMenu(false);
 
-        // Icon shows the quality that is currently displayed
-        const icon = this.qualityIcon;
-        if (icon) {
-            const src = `${this.qualityIconBase}${this.currentQuality.toUpperCase()}_${this.getThemeSuffix()}.png`;
-            if (icon.getAttribute('src') !== src) icon.setAttribute('src', src);
-        }
+        // The trigger shows the option that is currently displayed
+        const current = this.qualityOptions.find((opt) => opt.id === this.currentQuality);
+        this.qualityTriggerLabel.textContent = current ? current.name : '';
 
-        if (busy) {
-            btn.title = 'Loading model...';
-        } else if (!hasHD) {
-            btn.title = 'HD model not available for this tank';
-        } else {
-            btn.title = this.currentQuality === 'sd' ? 'Switch to HD model' : 'Switch to SD model';
-        }
+        this.qualityOptions.forEach((opt) => {
+            const item = this.qualityItems[opt.id];
+            const available = opt.available();
+            const active = this.currentQuality === opt.id;
+
+            item.disabled = !available || busy;
+            item.classList.toggle('is-active', active);
+            item.setAttribute('aria-selected', String(active));
+
+            // Tooltip text, shown on hover
+            item.dataset.mvTip = available ? opt.tip : (opt.unavailableTip || opt.tip);
+        });
     }
 
     toggleQuality() {
@@ -861,10 +1412,12 @@ class ModelLoader {
 
     async setQuality(quality) {
         if (this.isSwitchingQuality || quality === this.currentQuality || !this.model) return;
-        if (quality === 'hd' && !this.hasHDModel()) return;
+
+        const option = this.qualityOptions.find((opt) => opt.id === quality);
+        if (!option || !option.available()) return;
 
         const label = quality.toUpperCase();
-        const url = quality === 'hd' ? this.modelPathHD : this.modelPathSD;
+        const url = option.path();
         const needsLoad = !this.modelCache[quality];
 
         this.isSwitchingQuality = true;
@@ -876,6 +1429,7 @@ class ModelLoader {
                 this.showQualityLoadingState(label);
                 const glb = await this.loadGLB(url, (xhr) => this.updateQualityProgress(xhr));
                 this.modelCache[quality] = this.centerModel(glb.scene);
+                this.setupTurretRig(this.modelCache[quality]);
             }
 
             const next = this.modelCache[quality];
@@ -892,6 +1446,11 @@ class ModelLoader {
             this.scene.add(next);
             this.model = next;
             this.currentQuality = quality;
+
+            // Carry the current turret and gun pose over to the new model
+            this.rig = this.setupTurretRig(next);
+            this.applyRigPose();
+            this.refreshDialState();
 
             this.updateShadowCasting();
             this.applyEnvIntensity();
@@ -1001,6 +1560,10 @@ class ModelLoader {
             this.modelCache.sd = this.model;
             this.currentQuality = 'sd';
 
+            // Find the turret and gun so the dial can drive them
+            this.rig = this.setupTurretRig(this.model);
+            this.applyRigPose();
+
             this.scene.add(this.model);
             this.updateShadowCasting();
 
@@ -1020,6 +1583,7 @@ class ModelLoader {
 
             // Hide the spinner, then fade the controls in
             this.hideLoadingState();
+            this.refreshDialState();
             this.showControls();
             this.updateQualityButton();
         } catch (error) {
@@ -1193,7 +1757,7 @@ class ModelLoader {
         }
         this.updateShadowCasting();
 
-        const xrayBtn = this.container.querySelector('.model-control-btn:nth-child(3)');
+        const xrayBtn = this.xrayBtn;
         if (xrayBtn) {
             if (this.xray) {
                 xrayBtn.classList.add('active');
@@ -1203,20 +1767,6 @@ class ModelLoader {
                 xrayBtn.classList.remove('active');
                 xrayBtn.innerHTML = '<i class="fa-regular fa-eye-slash"></i>';
                 xrayBtn.title = 'Toggle X-Ray (Off)';
-            }
-        }
-    }
-
-    toggleRotation() {
-        this.isRotating = !this.isRotating;
-
-        // Update button state
-        const rotateBtn = this.container.querySelector('.model-control-btn:nth-child(2)');
-        if (rotateBtn) {
-            if (this.isRotating) {
-                rotateBtn.classList.add('active');
-            } else {
-                rotateBtn.classList.remove('active');
             }
         }
     }
@@ -1238,19 +1788,12 @@ class ModelLoader {
             this.model.rotation.set(0, 0, 0);
 
             // Update bounding box positions to match reset rotation
-            this.boundingBoxes.forEach(line => {
-                const child = line.userData.child;
-                child.getWorldPosition(line.position);
-                child.getWorldQuaternion(line.quaternion);
-            });
+            this.syncBoundingBoxes();
         }
 
-        // Stop auto rotation when resetting
-        this.isRotating = false;
-        const rotateBtn = this.container.querySelector('.model-control-btn:nth-child(2)');
-        if (rotateBtn) {
-            rotateBtn.classList.remove('active');
-        }
+        // Bring the turret and gun back to their original pose
+        this.resetRig();
+
     }
 
     toggleFullscreen() {
@@ -1428,17 +1971,8 @@ class ModelLoader {
 
         const delta = this.clock.getDelta();
 
-        // Handle auto rotation
-        if (this.isRotating && this.model) {
-            // Uncomment line below for fan meme
-            // this.model.children[9].rotation.y -= THREE.MathUtils.degToRad(this.rotationSpeed) * delta;
-            this.model.rotation.y += THREE.MathUtils.degToRad(this.rotationSpeed) * delta;
-            this.boundingBoxes.forEach(line => {
-                const child = line.userData.child;
-                child.getWorldPosition(line.position);
-                child.getWorldQuaternion(line.quaternion);
-            })
-        }
+        // Ease the turret and gun toward the dial
+        this.updateRig(delta);
 
         if (this.controls) {
             this.controls.update();
