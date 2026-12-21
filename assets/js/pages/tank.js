@@ -2077,13 +2077,13 @@ function updateTankPageElements(tank) {
     }
 
     // Role
-    const roleSpan = document.querySelector('.tank-quick-fact-size');
+    const roleSpan = document.querySelector('.tank-quick-fact-role');
     if (roleSpan) {
         roleSpan.textContent = tank.type || 'Unknown';
     }
 
     // Price
-    const priceSpan = document.querySelector('.tank-quick-fact-terrain');
+    const priceSpan = document.querySelector('.tank-quick-fact-price');
     if (priceSpan) {
         const creditBadge = getCreditBadge(tank.credits);
         // Only append "Credits" if the raw value is a plain number
@@ -2095,9 +2095,15 @@ function updateTankPageElements(tank) {
     }
 
     // Nation
-    const nationSpan = document.querySelector('.tank-quick-fact-modes');
+    const nationSpan = document.querySelector('.tank-quick-fact-nation');
     if (nationSpan) {
         nationSpan.textContent = tank.nation || 'Unknown';
+    }
+
+    // Faction
+    const factionSpan = document.querySelector('.tank-quick-fact-faction');
+    if (factionSpan) {
+        factionSpan.textContent = tank.faction || 'Unknown';
     }
 }
 
