@@ -60,6 +60,80 @@ class ModelLoader {
         this.qualityLoadingElement = null;
         this.gltfLoader = null;
 
+        // Environment switching
+        this.currentEnvironment = 'default';
+        this.environmentDropdown = null;
+        this.environmentTrigger = null;
+        this.environmentTriggerLabel = null;
+        this.environmentMenu = null;
+        this.environmentItems = {};
+        this.isSwitchingEnvironment = false;
+
+        // Each environment can override HDRI + floor settings (need to add light setup too)
+        this.environmentOptions = [
+            {
+                id: 'default',
+                name: 'Studio',
+                tip: 'Default studio environment',
+                unavailableTip: 'Default environment is not available.',
+                available: () => true
+            },
+            {
+                id: 'hangar',
+                name: 'Hangar',
+                tip: 'HEAT Labs hangar environment',
+                unavailableTip: 'Hangar environment is not available yet.',
+                available: () => false
+            }
+        ];
+
+        // Per-environment overrides.
+        this.environmentPresets = {
+            default: {
+                hdriUrl: "https://cdn4.heatlabs.net/environments/HDRI/rogland_moonlit_night_1k.exr",
+                hdriIntensity: 0.6,
+                hdriFloorIntensity: 0.6,
+                hdriShowBackground: false,
+                floor: {
+                    mode: 'pbr',
+                    pbr: {
+                        map: "https://cdn4.heatlabs.net/environments/default/floor.png",
+                        normalMap: "https://cdn4.heatlabs.net/environments/default/floor_normal.png",
+                        roughnessMap: "https://cdn4.heatlabs.net/environments/default/floor_roughness.png",
+                        metalnessMap: "https://cdn4.heatlabs.net/environments/default/floor_metallic.png",
+                        aoMap: "https://cdn4.heatlabs.net/environments/default/floor_ao.png",
+                        displacementMap: "https://cdn4.heatlabs.net/environments/default/floor_displacement.png",
+                        repeat: [8, 8],
+                        color: 0xffffff,
+                        roughness: 0.95,
+                        metalness: 0.0
+                    }
+                }
+            },
+            hangar: {
+                // PLACEHOLDER
+                hdriUrl: "https://cdn4.heatlabs.net/environments/HDRI/rogland_moonlit_night_1k.exr",
+                hdriIntensity: 0.6,
+                hdriFloorIntensity: 0.6,
+                hdriShowBackground: false,
+                floor: {
+                    mode: 'pbr',
+                    pbr: {
+                        map: "https://cdn4.heatlabs.net/environments/default/floor.png",
+                        normalMap: "https://cdn4.heatlabs.net/environments/default/floor_normal.png",
+                        roughnessMap: "https://cdn4.heatlabs.net/environments/default/floor_roughness.png",
+                        metalnessMap: "https://cdn4.heatlabs.net/environments/default/floor_metallic.png",
+                        aoMap: "https://cdn4.heatlabs.net/environments/default/floor_ao.png",
+                        displacementMap: "https://cdn4.heatlabs.net/environments/default/floor_displacement.png",
+                        repeat: [8, 8],
+                        color: 0xffffff,
+                        roughness: 0.95,
+                        metalness: 0.0
+                    }
+                }
+            }
+        };
+
         // Top right bar
         this.topbar = null;
 
@@ -140,6 +214,8 @@ class ModelLoader {
         this.floorTextureMaterial = null;
         this.floorTexture = null;
         this.floorTextures = { map: null, normalMap: null, roughnessMap: null, metalnessMap: null, aoMap: null };
+        this.floorGridMesh = null;
+        this.shadowGround = null;
 
         // Shared fade uniforms
         this.floorFadeUniforms = {
@@ -308,6 +384,39 @@ class ModelLoader {
             directional: this.lights.directional.intensity,
             fill: this.lights.fill.intensity
         };
+    }
+
+    // Environment preset helpers
+    getActiveEnvironmentPreset() {
+        const id = this.currentEnvironment || 'default';
+        return this.environmentPresets[id] || this.environmentPresets.default;
+    }
+
+    // Applies an environment preset's HDRI + floor settings onto the live configs.
+    applyEnvironmentPresetToConfig(id) {
+        const preset = this.environmentPresets[id] || this.environmentPresets.default;
+
+        // HDRI
+        if (preset.hdriUrl !== undefined) this.hdriConfig.url = preset.hdriUrl;
+        this.hdriConfig.enabled = !!preset.hdriUrl;
+        if (preset.hdriIntensity !== undefined) this.hdriConfig.intensity = preset.hdriIntensity;
+        if (preset.hdriFloorIntensity !== undefined) this.hdriConfig.floorIntensity = preset.hdriFloorIntensity;
+        if (preset.hdriShowBackground !== undefined) this.hdriConfig.showBackground = preset.hdriShowBackground;
+
+        // Floor
+        if (preset.floor) {
+            this.floorTextureConfig = {
+                mode: preset.floor.mode || 'pbr',
+                simple: {
+                    ...this.floorTextureConfig.simple,
+                    ...(preset.floor.simple || {})
+                },
+                pbr: {
+                    ...this.floorTextureConfig.pbr,
+                    ...(preset.floor.pbr || {})
+                }
+            };
+        }
     }
 
     // HDRI / Image Based Lighting
@@ -531,6 +640,9 @@ class ModelLoader {
         const kinds = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap'];
 
         for (const k of kinds) {
+            if (this.floorTextures[k] && this.floorTextures[k].dispose) {
+                this.floorTextures[k].dispose();
+            }
             this.floorTextures[k] = null;
         }
 
@@ -556,6 +668,22 @@ class ModelLoader {
 
     // Grid + floor
     async setupGrid() {
+        // Tear down any previous floor group
+        if (this.floor) {
+            this.scene.remove(this.floor);
+            this.floor.traverse((o) => {
+                if (o.geometry) o.geometry.dispose();
+                if (o.material) {
+                    if (Array.isArray(o.material)) o.material.forEach(m => m.dispose());
+                    else o.material.dispose();
+                }
+            });
+        }
+
+        this.floorTextureMesh = null;
+        this.floorTextureMaterial = null;
+        this.floorGridMesh = null;
+
         this.floor = new THREE.Group();
         this.floor.name = 'studio-floor';
 
@@ -645,6 +773,7 @@ class ModelLoader {
             grid.position.y = 0.003;
             grid.renderOrder = FLOOR_ORDER + 1;
             this.floor.add(grid);
+            this.floorGridMesh = grid;
         }
 
         // Tiled floor texture
@@ -723,19 +852,22 @@ class ModelLoader {
         // Floor material now exists, so give it its HDRI intensity
         this.applyEnvIntensity();
 
-        // Add a ground plane for shadows
-        const groundMaterial = new THREE.ShadowMaterial({
-            opacity: 0.45,
-            transparent: true,
-            depthWrite: false
-        });
-        const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), groundMaterial);
-        ground.rotation.x = -Math.PI / 2;
-        ground.position.y = 0.0;
-        ground.renderOrder = FLOOR_ORDER - 1;
-        ground.receiveShadow = true;
-        ground.name = 'shadow-ground';
-        this.scene.add(ground);
+        // Add a ground plane for shadows (reuse if it exists)
+        if (!this.shadowGround) {
+            const groundMaterial = new THREE.ShadowMaterial({
+                opacity: 0.45,
+                transparent: true,
+                depthWrite: false
+            });
+            const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), groundMaterial);
+            ground.rotation.x = -Math.PI / 2;
+            ground.position.y = 0.0;
+            ground.renderOrder = FLOOR_ORDER - 1;
+            ground.receiveShadow = true;
+            ground.name = 'shadow-ground';
+            this.scene.add(ground);
+            this.shadowGround = ground;
+        }
     }
 
     createControlsUI() {
@@ -777,11 +909,13 @@ class ModelLoader {
         this.topbar = topbar;
         this.xrayBtn = xrayBtn;
 
-        // SD / HD dropdown
+        // Top Right Order
+        this.createEnvironmentDropdown();
         this.createQualityDropdown();
         this.createTurretDial();
 
         this.updateQualityButton();
+        this.updateEnvironmentButton();
     }
 
     // Fade the controls in
@@ -863,6 +997,133 @@ class ModelLoader {
         if (open && this.qualityTrigger.disabled) return;
         dropdown.classList.toggle('is-open', open);
         this.qualityTrigger.setAttribute('aria-expanded', String(open));
+    }
+
+    // Environment dropdown
+    createEnvironmentDropdown() {
+        const dropdown = document.createElement('div');
+        dropdown.className = 'mv-env';
+
+        const trigger = document.createElement('button');
+        trigger.type = 'button';
+        trigger.className = 'mv-env-trigger';
+        trigger.setAttribute('aria-haspopup', 'listbox');
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.innerHTML = `
+            <span class="mv-env-label">Default</span>
+            <span class="mv-env-spinner"></span>
+            <i class="fas fa-chevron-down mv-env-chevron"></i>
+        `;
+        trigger.addEventListener('click', () => this.toggleEnvironmentMenu());
+
+        const menu = document.createElement('div');
+        menu.className = 'mv-env-menu';
+        menu.setAttribute('role', 'listbox');
+
+        this.environmentOptions.forEach((opt) => {
+            const item = document.createElement('button');
+            item.type = 'button';
+            item.className = 'mv-env-item';
+            item.setAttribute('role', 'option');
+            item.innerHTML = `
+                <span class="mv-e-name">${opt.name}</span>
+                <i class="fas fa-check mv-e-check"></i>
+            `;
+            item.addEventListener('click', () => {
+                this.toggleEnvironmentMenu(false);
+                this.setEnvironment(opt.id);
+            });
+            menu.appendChild(item);
+            this.environmentItems[opt.id] = item;
+        });
+
+        dropdown.appendChild(trigger);
+        dropdown.appendChild(menu);
+        (this.topbar || this.container).appendChild(dropdown);
+
+        this.environmentDropdown = dropdown;
+        this.environmentTrigger = trigger;
+        this.environmentTriggerLabel = trigger.querySelector('.mv-env-label');
+        this.environmentMenu = menu;
+
+        // Close on outside click / Escape
+        document.addEventListener('pointerdown', (e) => {
+            if (!dropdown.contains(e.target)) this.toggleEnvironmentMenu(false);
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') this.toggleEnvironmentMenu(false);
+        });
+    }
+
+    toggleEnvironmentMenu(force) {
+        const dropdown = this.environmentDropdown;
+        if (!dropdown) return;
+        const open = force !== undefined ? !!force : !dropdown.classList.contains('is-open');
+        if (open && this.environmentTrigger.disabled) return;
+        dropdown.classList.toggle('is-open', open);
+        this.environmentTrigger.setAttribute('aria-expanded', String(open));
+    }
+
+    updateEnvironmentButton() {
+        const dropdown = this.environmentDropdown;
+        if (!dropdown) return;
+
+        const busy = this.isSwitchingEnvironment;
+        dropdown.classList.toggle('is-busy', busy);
+
+        const current = this.environmentOptions.find((opt) => opt.id === this.currentEnvironment);
+        this.environmentTriggerLabel.textContent = current ? current.name : '';
+
+        this.environmentOptions.forEach((opt) => {
+            const item = this.environmentItems[opt.id];
+            const available = opt.available();
+            const active = this.currentEnvironment === opt.id;
+
+            item.disabled = !available || busy;
+            item.classList.toggle('is-active', active);
+            item.setAttribute('aria-selected', String(active));
+
+            // Tooltip text, shown on hover. Unavailable options get the unavailable tip and are greyed out.
+            item.dataset.mvTip = available ? opt.tip : (opt.unavailableTip || opt.tip);
+        });
+    }
+
+    async setEnvironment(environmentId) {
+        // No-op if already active (prevents refreshing the current view)
+        if (environmentId === this.currentEnvironment) return;
+        if (this.isSwitchingEnvironment) return;
+
+        const option = this.environmentOptions.find((opt) => opt.id === environmentId);
+        if (!option || !option.available()) return;
+
+        this.isSwitchingEnvironment = true;
+        this.updateEnvironmentButton();
+
+        try {
+            this.currentEnvironment = environmentId;
+
+            // Push the preset's HDRI + floor settings onto the live configs
+            this.applyEnvironmentPresetToConfig(environmentId);
+
+            // Reload HDRI (never rejects)
+            this.hdriPromise = this.setupHDRI();
+            await this.hdriPromise;
+
+            // Rebuild the floor with the new textures/config
+            await this.setupGrid();
+
+            // Re-apply intensity to the model (if any) and floor
+            this.applyEnvIntensity();
+
+            if (this.renderer && this.scene && this.camera) {
+                this.renderer.render(this.scene, this.camera);
+            }
+        } catch (error) {
+            console.error('Error switching environment:', environmentId, error);
+        } finally {
+            this.isSwitchingEnvironment = false;
+            this.updateEnvironmentButton();
+        }
     }
 
     // Turret and gun dial (bottom left)
@@ -1606,6 +1867,7 @@ class ModelLoader {
             this.refreshDialState();
             this.showControls();
             this.updateQualityButton();
+            this.updateEnvironmentButton();
         } catch (error) {
             console.error('Error loading model:', error);
             this.hideLoadingState();
