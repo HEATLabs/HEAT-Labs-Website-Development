@@ -129,6 +129,47 @@ class ModelLoader {
         // Camera mode
         this.cameraMode = 'orbit';
 
+        // Free cam settings. Keys are KeyboardEvent.code values
+        this.freeCamConfig = {
+            // Speed levels 1-9 (keys 1-9), in units per second
+            speedLevels: [1, 2, 4, 6, 9, 13, 18, 25, 35],
+            speedLevel: 3,
+            lookSpeed: 0.0025,   // radians per pixel dragged
+            rollSpeed: 1.4,      // radians per second (Q / E)
+            wheelSpeed: 0.01,    // units moved per wheel pixel
+            smoothing: 12,       // higher = snappier acceleration / braking
+            maxDistance: 40,     // how far from the model the camera may fly
+            maxPitchDeg: 89,
+            keys: {
+                forward:   ['KeyW'],
+                back:      ['KeyS'],
+                left:      ['KeyA'],
+                right:     ['KeyD'],
+                up:        ['KeyR'],
+                down:      ['KeyF'],
+                rollLeft:  ['KeyQ'],
+                rollRight: ['KeyE']
+            }
+        };
+        this.freeCam = {
+            yaw: 0,
+            pitch: 0,
+            roll: 0,
+            velocity: new THREE.Vector3(),
+            desired: new THREE.Vector3(),
+            offset: new THREE.Vector3(),
+            euler: new THREE.Euler(0, 0, 0, 'YXZ'),
+            keys: new Set(),
+            dragging: false,
+            pointerId: null,
+            lastX: 0,
+            lastY: 0,
+            hovering: false,
+            hintEl: null,
+            hintTimer: null
+        };
+        this.freeCamCodes = new Set();
+
         // Turret / gun rig
         this.rigConfig = {
             // Exact node names from the GLB (checked first).
@@ -260,6 +301,7 @@ class ModelLoader {
         this.setupCamera();
         this.setupRenderer();
         this.setupControls();
+        this.setupFreeCam();
         this.setupLighting();
         this.hdriPromise = this.setupHDRI();
         await this.setupGrid();
@@ -883,7 +925,11 @@ class ModelLoader {
         cameraModeBtn.innerHTML = '<i class="fas fa-video"></i>';
         cameraModeBtn.dataset.mvTip = 'Camera mode: Orbit';
         cameraModeBtn.setAttribute('aria-label', 'Toggle camera mode');
-        cameraModeBtn.addEventListener('click', () => this.toggleCameraMode());
+        cameraModeBtn.addEventListener('click', () => {
+            this.toggleCameraMode();
+            // Let go of focus so the button doesn't keep a highlight
+            cameraModeBtn.blur();
+        });
 
         controlsContainer.appendChild(cameraModeBtn);
         this.cameraModeBtn = cameraModeBtn;
@@ -1904,7 +1950,10 @@ class ModelLoader {
 
         if (this.controls) {
             this.controls.target.set(0, model.position.y + 0.3, 0);
-            this.controls.update();
+            // OrbitControls.update() would pull a free camera back to the orbit, so only run it in orbit mode
+            if (this.cameraMode === 'orbit') {
+                this.controls.update();
+            }
             this.initialTarget = this.controls.target.clone();
         }
         return model;
@@ -2056,7 +2105,16 @@ class ModelLoader {
 
     // Smoothly resets the camera, model rotation and turret/gun pose
     resetView() {
-        if (this.controls && this.initialCameraPosition && this.initialTarget) {
+        if (this.cameraMode === 'free') {
+            // Free cam: just fly smoothly back to the default pose
+            this.startFreeCamReset();
+        } else if (this.controls && this.initialCameraPosition && this.initialTarget) {
+            // A free -> orbit transition may still be running, hand control back to OrbitControls
+            if (this.cameraAnim && this.cameraAnim.freeform) {
+                this.controls.enabled = true;
+                this.controls.target.copy(this.initialTarget);
+            }
+
             // Cancel any in-progress camera animation and start from the current pose
             this.cameraAnim = {
                 elapsed: 0,
@@ -2093,15 +2151,22 @@ class ModelLoader {
             ? 4 * t * t * t
             : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
-        // Interpolate camera position and orbit target
+        // Interpolate camera position
         this.camera.position.lerpVectors(anim.fromPosition, anim.toPosition, eased);
-        this.controls.target.lerpVectors(anim.fromTarget, anim.toTarget, eased);
+        if (anim.freeform) {
+            this.camera.quaternion.copy(anim.fromQuat).slerp(anim.toQuat, eased);
+        }
+        if (anim.fromTarget && anim.toTarget) {
+            this.controls.target.lerpVectors(anim.fromTarget, anim.toTarget, eased);
+        }
 
         if (t >= 1) {
             // Snap to exact final values and clear
             this.camera.position.copy(anim.toPosition);
-            this.controls.target.copy(anim.toTarget);
+            if (anim.freeform) this.camera.quaternion.copy(anim.toQuat);
+            if (anim.toTarget) this.controls.target.copy(anim.toTarget);
             this.cameraAnim = null;
+            if (anim.onComplete) anim.onComplete();
         }
     }
 
@@ -2116,7 +2181,23 @@ class ModelLoader {
 
     // Camera mode toggle
     toggleCameraMode() {
-        this.cameraMode = this.cameraMode === 'orbit' ? 'free' : 'orbit';
+        this.setCameraMode(this.cameraMode === 'orbit' ? 'free' : 'orbit');
+    }
+
+    setCameraMode(mode) {
+        if ((mode !== 'orbit' && mode !== 'free') || mode === this.cameraMode) return;
+
+        // Drop any reset / transition that is still running
+        this.cameraAnim = null;
+        this.cameraMode = mode;
+
+        if (mode === 'free') {
+            this.enterFreeCam();
+        } else {
+            this.exitFreeCam();
+        }
+
+        this.updateKeyboardLock();
         this.updateCameraModeButton();
     }
 
@@ -2124,11 +2205,366 @@ class ModelLoader {
         const btn = this.cameraModeBtn;
         if (!btn) return;
         const isFree = this.cameraMode === 'free';
-        btn.classList.toggle('active', isFree);
+        btn.classList.remove('active');
         btn.innerHTML = '<i class="fas fa-video"></i>';
         btn.dataset.mvTip = isFree
-            ? 'Camera Mode: Free Cam'
-            : 'Camera Mode: Orbit';
+            ? 'Free Cam is on. Click for Orbit'
+            : 'Orbit is on. Click for Free Cam';
+    }
+
+    // Free cam
+    setupFreeCam() {
+        const canvas = this.renderer.domElement;
+        const fc = this.freeCam;
+        const cfg = this.freeCamConfig;
+        const isFree = () => this.cameraMode === 'free';
+        const maxPitch = THREE.MathUtils.degToRad(cfg.maxPitchDeg);
+
+        this.freeCamCodes = new Set(Object.values(cfg.keys).flat());
+
+        // Hold any mouse button (or a finger) on the canvas to look around
+        canvas.addEventListener('pointerdown', (e) => {
+            if (!isFree() || fc.dragging) return;
+            this.cancelFreeCamAnimation();
+            fc.dragging = true;
+            fc.pointerId = e.pointerId;
+            fc.lastX = e.clientX;
+            fc.lastY = e.clientY;
+            try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+            canvas.style.cursor = 'grabbing';
+            e.preventDefault();
+        });
+
+        canvas.addEventListener('pointermove', (e) => {
+            if (!fc.dragging || e.pointerId !== fc.pointerId) return;
+            const dx = e.clientX - fc.lastX;
+            const dy = e.clientY - fc.lastY;
+            fc.lastX = e.clientX;
+            fc.lastY = e.clientY;
+            fc.yaw -= dx * cfg.lookSpeed;
+            fc.pitch = THREE.MathUtils.clamp(fc.pitch - dy * cfg.lookSpeed, -maxPitch, maxPitch);
+        });
+
+        const endLook = (e) => {
+            if (!fc.dragging || (e && e.pointerId !== fc.pointerId)) return;
+            fc.dragging = false;
+            try { canvas.releasePointerCapture(fc.pointerId); } catch (err) { /* ignore */ }
+            fc.pointerId = null;
+            canvas.style.cursor = isFree() ? 'grab' : '';
+        };
+        canvas.addEventListener('pointerup', endLook);
+        canvas.addEventListener('pointercancel', endLook);
+        canvas.addEventListener('lostpointercapture', endLook);
+        this.endFreeCamLook = endLook;
+
+        // Any mouse button can look around, so keep the context menu out of the way
+        canvas.addEventListener('contextmenu', (e) => {
+            if (isFree()) e.preventDefault();
+        });
+
+        // Mouse wheel moves the camera along the view direction
+        canvas.addEventListener('wheel', (e) => {
+            if (!isFree()) return;
+            e.preventDefault();
+            this.cancelFreeCamAnimation();
+            const unit = e.deltaMode === 1 ? 33 : (e.deltaMode === 2 ? 400 : 1);
+            const amount = -e.deltaY * unit * cfg.wheelSpeed;
+            const cosP = Math.cos(fc.pitch);
+            this.camera.position.x += -Math.sin(fc.yaw) * cosP * amount;
+            this.camera.position.y += Math.sin(fc.pitch) * amount;
+            this.camera.position.z += -Math.cos(fc.yaw) * cosP * amount;
+            this.constrainFreeCamPosition();
+        }, { passive: false });
+
+        // Keyboard only counts while the pointer is over the viewer
+        this.container.addEventListener('pointerenter', () => { fc.hovering = true; });
+        this.container.addEventListener('pointerleave', () => { fc.hovering = false; });
+
+        const speedKey = /^(?:Digit|Numpad)([1-9])$/;
+
+        window.addEventListener('keydown', (e) => {
+            if (!isFree()) return;
+            const speedMatch = speedKey.exec(e.code);
+            if (!speedMatch && !this.freeCamCodes.has(e.code)) return;
+            // Leave browser shortcuts (Ctrl+R, Ctrl+1, Cmd+...) alone
+            if (e.metaKey || e.altKey || e.ctrlKey) return;
+            if (this.isTypingTarget(e.target)) return;
+            const active = fc.hovering || fc.dragging || this.container.classList.contains('fullscreen-model');
+            if (!active) return;
+
+            e.preventDefault();
+            this.blurViewerButtons();
+
+            // 1-9 pick the movement speed
+            if (speedMatch) {
+                this.setFreeCamSpeed(Number(speedMatch[1]));
+                return;
+            }
+
+            if (!fc.keys.has(e.code)) this.cancelFreeCamAnimation();
+            fc.keys.add(e.code);
+        });
+        window.addEventListener('keyup', (e) => {
+            fc.keys.delete(e.code);
+        });
+        window.addEventListener('blur', () => fc.keys.clear());
+        document.addEventListener('visibilitychange', () => fc.keys.clear());
+
+        // Keyboard Lock
+        document.addEventListener('fullscreenchange', () => this.updateKeyboardLock());
+        document.addEventListener('webkitfullscreenchange', () => this.updateKeyboardLock());
+    }
+
+    isTypingTarget(el) {
+        if (!el || !el.tagName) return false;
+        const tag = el.tagName.toUpperCase();
+        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!el.isContentEditable;
+    }
+
+    updateKeyboardLock() {
+        const kb = navigator.keyboard;
+        if (!kb || !kb.lock) return;
+        const fullscreen = !!(document.fullscreenElement || document.webkitFullscreenElement);
+        try {
+            if (this.cameraMode === 'free' && fullscreen) {
+                const codes = [...this.freeCamCodes].filter((c) => c.startsWith('Key'));
+                const p = kb.lock(codes);
+                if (p && p.catch) p.catch(() => { /* ignore */ });
+            } else {
+                kb.unlock();
+            }
+        } catch (err) { /* ignore */ }
+    }
+
+    // Read yaw / pitch / roll back from wherever the camera currently points
+    syncFreeCamFromCamera() {
+        const fc = this.freeCam;
+        const maxPitch = THREE.MathUtils.degToRad(this.freeCamConfig.maxPitchDeg);
+        fc.euler.setFromQuaternion(this.camera.quaternion, 'YXZ');
+        fc.pitch = THREE.MathUtils.clamp(fc.euler.x, -maxPitch, maxPitch);
+        fc.yaw = fc.euler.y;
+        fc.roll = fc.euler.z;
+        fc.velocity.set(0, 0, 0);
+    }
+
+    // The user took over while a free cam reset was flying
+    cancelFreeCamAnimation() {
+        if (this.cameraMode === 'free' && this.cameraAnim && this.cameraAnim.freeform) {
+            this.cameraAnim = null;
+            this.syncFreeCamFromCamera();
+        }
+    }
+
+    enterFreeCam() {
+        const fc = this.freeCam;
+        // Hand the camera over from OrbitControls without any jump
+        if (this.controls) this.controls.enabled = false;
+        this.syncFreeCamFromCamera();
+        fc.keys.clear();
+
+        const canvas = this.renderer.domElement;
+        canvas.style.cursor = 'grab';
+        canvas.style.touchAction = 'none';
+        this.blurViewerButtons();
+        this.showFreeCamHint();
+    }
+
+    exitFreeCam() {
+        const fc = this.freeCam;
+        if (this.endFreeCamLook) this.endFreeCamLook();
+        fc.keys.clear();
+        fc.velocity.set(0, 0, 0);
+        this.hideFreeCamHint();
+
+        const canvas = this.renderer.domElement;
+        canvas.style.cursor = '';
+        canvas.style.touchAction = '';
+
+        if (!this.controls || !this.initialTarget) return;
+
+        // Fly to the nearest valid orbit position around the fixed point and look at it then give the camera back to OrbitControls
+        const target = this.initialTarget.clone();
+        const toPosition = this.clampToOrbitRange(this.camera.position, target);
+        this.controls.target.copy(target);
+
+        this.cameraAnim = {
+            freeform: true,
+            elapsed: 0,
+            duration: this.cameraResetDuration,
+            fromPosition: this.camera.position.clone(),
+            toPosition,
+            fromQuat: this.camera.quaternion.clone(),
+            toQuat: this.lookAtQuaternion(toPosition, target),
+            fromTarget: null,
+            toTarget: null,
+            onComplete: () => {
+                if (this.cameraMode !== 'orbit') return;
+                this.controls.enabled = true;
+                this.controls.target.copy(target);
+                this.controls.update();
+            }
+        };
+    }
+
+    // Smoothly flies the free camera back to the default pose
+    startFreeCamReset() {
+        if (!this.initialCameraPosition || !this.initialTarget) return;
+
+        const toPosition = this.clampToOrbitRange(this.initialCameraPosition, this.initialTarget);
+        const distance = this.camera.position.distanceTo(toPosition);
+
+        this.freeCam.velocity.set(0, 0, 0);
+        this.cameraAnim = {
+            freeform: true,
+            elapsed: 0,
+            // Longer trips take a little longer so they stay smooth
+            duration: Math.min(1.2, this.cameraResetDuration + distance * 0.02),
+            fromPosition: this.camera.position.clone(),
+            toPosition,
+            fromQuat: this.camera.quaternion.clone(),
+            toQuat: this.lookAtQuaternion(toPosition, this.initialTarget),
+            fromTarget: null,
+            toTarget: null,
+            onComplete: () => this.syncFreeCamFromCamera()
+        };
+    }
+
+    // The same position limits OrbitControls enforces (distance, polar angle, floor)
+    clampToOrbitRange(position, target) {
+        const c = this.controls;
+        const sph = new THREE.Spherical().setFromVector3(position.clone().sub(target));
+        sph.radius = THREE.MathUtils.clamp(sph.radius, c.minDistance, c.maxDistance);
+        sph.phi = THREE.MathUtils.clamp(sph.phi, c.minPolarAngle, c.maxPolarAngle);
+        sph.makeSafe();
+        const out = new THREE.Vector3().setFromSpherical(sph).add(target);
+        out.y = Math.max(out.y, this.groundY);
+        return out;
+    }
+
+    lookAtQuaternion(position, target) {
+        const cam = new THREE.PerspectiveCamera();
+        cam.position.copy(position);
+        cam.up.set(0, 1, 0);
+        cam.lookAt(target);
+        return cam.quaternion.clone();
+    }
+
+    constrainFreeCamPosition() {
+        const fc = this.freeCam;
+        const pos = this.camera.position;
+        const center = this.initialTarget || this.controls.target;
+
+        fc.offset.copy(pos).sub(center);
+        const max = this.freeCamConfig.maxDistance;
+        if (fc.offset.length() > max) {
+            fc.offset.setLength(max);
+            pos.copy(center).add(fc.offset);
+        }
+        if (pos.y < this.groundY) {
+            pos.y = this.groundY;
+            if (fc.velocity.y < 0) fc.velocity.y = 0;
+        }
+    }
+
+    updateFreeCam(delta) {
+        // A reset animation owns the camera until it finishes or the user takes over
+        if (this.cameraMode !== 'free' || !this.camera || this.cameraAnim) return;
+
+        const fc = this.freeCam;
+        const cfg = this.freeCamConfig;
+        const dt = Math.min(delta, 0.1);
+
+        const held = (codes) => codes.some((c) => fc.keys.has(c));
+        const axis = (pos, neg) => (held(pos) ? 1 : 0) - (held(neg) ? 1 : 0);
+
+        // Q / E roll the camera around its view direction
+        fc.roll += axis(cfg.keys.rollLeft, cfg.keys.rollRight) * cfg.rollSpeed * dt;
+
+        // Orientation from mouse look + roll
+        fc.euler.set(fc.pitch, fc.yaw, fc.roll, 'YXZ');
+        this.camera.quaternion.setFromEuler(fc.euler);
+
+        // WASD follows the view direction, Ctrl / Shift move straight up / down in the world
+        const fwd = axis(cfg.keys.forward, cfg.keys.back);
+        const strafe = axis(cfg.keys.right, cfg.keys.left);
+        const vert = axis(cfg.keys.up, cfg.keys.down);
+
+        const sinY = Math.sin(fc.yaw), cosY = Math.cos(fc.yaw);
+        const sinP = Math.sin(fc.pitch), cosP = Math.cos(fc.pitch);
+        const desired = fc.desired;
+        desired.set(
+            -sinY * cosP * fwd + cosY * strafe,
+            sinP * fwd + vert,
+            -cosY * cosP * fwd - sinY * strafe
+        );
+        if (desired.lengthSq() > 1) desired.normalize();
+        desired.multiplyScalar(cfg.speedLevels[cfg.speedLevel - 1]);
+
+        // Ease toward the wanted velocity so starting and stopping feel smooth
+        fc.velocity.lerp(desired, 1 - Math.exp(-cfg.smoothing * dt));
+        if (desired.lengthSq() === 0 && fc.velocity.lengthSq() < 1e-6) fc.velocity.set(0, 0, 0);
+
+        this.camera.position.addScaledVector(fc.velocity, dt);
+        this.constrainFreeCamPosition();
+    }
+
+    setFreeCamSpeed(level) {
+        const cfg = this.freeCamConfig;
+        cfg.speedLevel = THREE.MathUtils.clamp(Math.round(level), 1, cfg.speedLevels.length);
+        this.showFreeCamToast('Speed set to ' + cfg.speedLevel, 1400);
+    }
+
+    // A focused toolbar button would keep its highlight
+    blurViewerButtons() {
+        const el = document.activeElement;
+        if (el && el !== document.body && el.tagName === 'BUTTON' && this.container.contains(el)) {
+            el.blur();
+        }
+    }
+
+    showFreeCamHint() {
+        this.showFreeCamToast('Free Cam: WASD move, R / F up / down, Q / E roll, 1-9 speed, hold mouse to look', 5000);
+    }
+
+    showFreeCamToast(text, duration) {
+        const fc = this.freeCam;
+        if (!fc.hintEl) {
+            const el = document.createElement('div');
+            el.className = 'mv-freecam-hint';
+            Object.assign(el.style, {
+                position: 'absolute',
+                left: '50%',
+                bottom: '18px',
+                transform: 'translateX(-50%)',
+                width: 'max-content',
+                maxWidth: 'calc(100% - 32px)',
+                padding: '8px 14px',
+                borderRadius: '8px',
+                background: 'rgba(0, 0, 0, 0.65)',
+                color: '#fff',
+                fontSize: '12px',
+                lineHeight: '1.4',
+                textAlign: 'center',
+                pointerEvents: 'none',
+                zIndex: '6',
+                opacity: '0',
+                transition: 'opacity 0.3s ease'
+            });
+            this.container.appendChild(el);
+            fc.hintEl = el;
+        }
+        const el = fc.hintEl;
+        el.textContent = text;
+        void el.offsetWidth;
+        el.style.opacity = '1';
+        clearTimeout(fc.hintTimer);
+        fc.hintTimer = setTimeout(() => { el.style.opacity = '0'; }, duration);
+    }
+
+    hideFreeCamHint() {
+        const fc = this.freeCam;
+        clearTimeout(fc.hintTimer);
+        if (fc.hintEl) fc.hintEl.style.opacity = '0';
     }
 
     toggleFullscreen() {
@@ -2314,7 +2750,12 @@ class ModelLoader {
         // Smooth camera reset animation
         this.updateCameraAnimation(delta);
 
-        if (this.controls) {
+        // Free cam movement and look
+        this.updateFreeCam(delta);
+
+        // Only orbit mode runs OrbitControls
+        const freeformAnimating = !!(this.cameraAnim && this.cameraAnim.freeform);
+        if (this.controls && this.cameraMode === 'orbit' && !freeformAnimating) {
             this.controls.update();
         }
 
