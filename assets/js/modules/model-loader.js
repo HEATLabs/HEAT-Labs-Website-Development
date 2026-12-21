@@ -864,6 +864,18 @@ class ModelLoader {
         controlsContainer.style.opacity = '0';
         controlsContainer.style.pointerEvents = 'none';
 
+        // X-Ray button
+        const xrayBtn = document.createElement('button');
+        xrayBtn.type = 'button';
+        xrayBtn.className = 'mv-btn mv-xray-btn';
+        xrayBtn.innerHTML = '<i class="fa-regular fa-eye-slash"></i>';
+        xrayBtn.dataset.mvTip = 'X-Ray is off. Click to turn it on';
+        xrayBtn.setAttribute('aria-label', 'Toggle X-Ray');
+        xrayBtn.addEventListener('click', () => this.toggleXRay());
+
+        controlsContainer.appendChild(xrayBtn);
+        this.xrayBtn = xrayBtn;
+
         // Camera mode button
         const cameraModeBtn = document.createElement('button');
         cameraModeBtn.type = 'button';
@@ -895,18 +907,8 @@ class ModelLoader {
         const topbar = document.createElement('div');
         topbar.className = 'mv-ui mv-topbar mv-ui--hidden';
 
-        const xrayBtn = document.createElement('button');
-        xrayBtn.type = 'button';
-        xrayBtn.className = 'mv-btn mv-xray-btn';
-        xrayBtn.innerHTML = '<i class="fa-regular fa-eye-slash"></i>';
-        xrayBtn.dataset.mvTip = 'X-Ray is off. Click to turn it on';
-        xrayBtn.setAttribute('aria-label', 'Toggle X-Ray');
-        xrayBtn.addEventListener('click', () => this.toggleXRay());
-
-        topbar.appendChild(xrayBtn);
         this.container.appendChild(topbar);
         this.topbar = topbar;
-        this.xrayBtn = xrayBtn;
 
         // Top Right Order
         this.createEnvironmentDropdown();

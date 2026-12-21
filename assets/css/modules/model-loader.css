@@ -187,16 +187,12 @@
 	transition-delay: 0.25s;
 }
 
-/* X-Ray and fullscreen */
-.mv-xray-btn[data-mv-tip]::after,
 .model-viewer-controls .mv-btn[data-mv-tip]::after {
 	right: calc(100% + 10px);
 	top: 50%;
 	transform: translate(4px, -50%);
 }
 
-.mv-xray-btn[data-mv-tip]:hover::after,
-.mv-xray-btn[data-mv-tip]:focus-visible::after,
 .model-viewer-controls .mv-btn[data-mv-tip]:hover::after,
 .model-viewer-controls .mv-btn[data-mv-tip]:focus-visible::after {
 	transform: translate(0, -50%);
