@@ -1,4 +1,4 @@
-// 3D Model Loader for HEAT Labs Tank Viewer
+// 3D Model Loader
 class ModelLoader {
     constructor(containerId) {
         this.container = document.getElementById(containerId);
@@ -10,13 +10,8 @@ class ModelLoader {
         this.scene = null;
         this.camera = null;
         this.renderer = null;
-
         this.model = null;
-
-        // Prod Model
-        this.modelPath = "https://raw.githubusercontent.com/HEATLabs/HEAT-Labs-Models/refs/heads/main/glb-models/placeholder.glb";
-        // Local model
-        // this.modelPath = "../../../abrams.glb";
+        this.modelPath = null;
 
         this.tankId = document.querySelector('meta[name="tank-id"]').content;
 
@@ -68,8 +63,6 @@ class ModelLoader {
         this.environmentMenu = null;
         this.environmentItems = {};
         this.isSwitchingEnvironment = false;
-
-        // Each environment can override HDRI + floor settings (need to add light setup too)
         this.environmentOptions = [
             {
                 id: 'default',
@@ -86,8 +79,6 @@ class ModelLoader {
                 available: () => false
             }
         ];
-
-        // Per-environment overrides.
         this.environmentPresets = {
             default: {
                 hdriUrl: "https://cdn4.heatlabs.net/environments/HDRI/rogland_moonlit_night_1k.exr",
@@ -1836,7 +1827,6 @@ class ModelLoader {
         this.showLoadingState();
         try {
             const glb = await this.loadGLB(this.modelPath);
-            console.log(glb.scene);
             this.model = this.centerModel(glb.scene);
             this.modelCache.sd = this.model;
             this.currentQuality = 'sd';
@@ -1999,7 +1989,6 @@ class ModelLoader {
                                 mat.depthTest = true;
                                 mat.renderOrder = 999;
                                 mat.needsUpdate = true;
-                                console.log(child)
                             }
                             if (!moduleNames.includes(mat.name)) {
                                 mat.transparent = true;
