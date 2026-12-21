@@ -37,14 +37,6 @@ class ModelLoader {
                 unavailableTip: 'High detail visual model is not available for this tank yet.',
                 available: () => this.hasHDModel(),
                 path: () => this.modelPathHD
-            },
-            {
-                id: 'armor',
-                name: 'Armor View',
-                tip: 'Placeholder',
-                unavailableTip: 'Armor View is not available for this tank yet.',
-                available: () => false,
-                path: () => null
             }
         ];
         this.qualityDropdown = null;
