@@ -129,6 +129,14 @@ class HeatLabsContextMenu {
     bindEvents() {
         // Global context menu handler
         document.addEventListener('contextmenu', (e) => {
+            // Never show the custom menu in model viewers
+            if (e.target.closest && e.target.closest('#tank-model-viewer')) {
+                e.preventDefault();
+                e.stopPropagation();
+                this.hide();
+                return;
+            }
+
             if (this.shouldShowMenu(e.target)) {
                 e.preventDefault();
                 this.show(e, e.target);
