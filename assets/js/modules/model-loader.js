@@ -182,6 +182,10 @@ class ModelLoader {
         this.initialCameraPosition = null;
         this.initialTarget = null;
 
+        // Camera reset animation state
+        this.cameraAnim = null;
+        this.cameraResetDuration = 0.5;
+
         // Controls UI container
         this.controlsContainer = null;
 
@@ -1787,16 +1791,18 @@ class ModelLoader {
         }
     }
 
+    // Smoothly resets the camera, model rotation and turret/gun pose
     resetView() {
-        if (this.controls) {
-            // Restore the initial camera position and target
-            if (this.initialCameraPosition) {
-                this.camera.position.copy(this.initialCameraPosition);
-            }
-            if (this.initialTarget) {
-                this.controls.target.copy(this.initialTarget);
-            }
-            this.controls.update();
+        if (this.controls && this.initialCameraPosition && this.initialTarget) {
+            // Cancel any in-progress camera animation and start from the current pose
+            this.cameraAnim = {
+                elapsed: 0,
+                duration: this.cameraResetDuration,
+                fromPosition: this.camera.position.clone(),
+                fromTarget: this.controls.target.clone(),
+                toPosition: this.initialCameraPosition.clone(),
+                toTarget: this.initialTarget.clone()
+            };
         }
 
         // Reset model rotation
@@ -1809,7 +1815,31 @@ class ModelLoader {
 
         // Bring the turret and gun back to their original pose
         this.resetRig();
+    }
 
+    // Eases the camera and orbit target toward the initial pose every frame
+    updateCameraAnimation(delta) {
+        const anim = this.cameraAnim;
+        if (!anim) return;
+
+        anim.elapsed += delta;
+        const t = Math.min(1, anim.elapsed / anim.duration);
+
+        // Ease in-out cubic for a smooth, natural feel
+        const eased = t < 0.5
+            ? 4 * t * t * t
+            : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+        // Interpolate camera position and orbit target
+        this.camera.position.lerpVectors(anim.fromPosition, anim.toPosition, eased);
+        this.controls.target.lerpVectors(anim.fromTarget, anim.toTarget, eased);
+
+        if (t >= 1) {
+            // Snap to exact final values and clear
+            this.camera.position.copy(anim.toPosition);
+            this.controls.target.copy(anim.toTarget);
+            this.cameraAnim = null;
+        }
     }
 
     updateFullscreenTip() {
@@ -2000,6 +2030,9 @@ class ModelLoader {
 
         // Ease the turret and gun toward the dial
         this.updateRig(delta);
+
+        // Smooth camera reset animation
+        this.updateCameraAnimation(delta);
 
         if (this.controls) {
             this.controls.update();
