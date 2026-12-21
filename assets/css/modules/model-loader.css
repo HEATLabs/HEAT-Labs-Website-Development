@@ -16,16 +16,16 @@
 	box-shadow: none;
 	backdrop-filter: none;
 	-webkit-backdrop-filter: none;
-	gap: 0;
+	gap: 8px;
 	position: absolute;
 	top: auto;
 	left: auto;
 	bottom: 16px;
 	right: 16px;
 	transform: none;
-	flex-direction: row;
+	flex-direction: column;
 	flex-wrap: nowrap;
-	align-items: center;
+	align-items: flex-end;
 }
 
 /* Top right bar */

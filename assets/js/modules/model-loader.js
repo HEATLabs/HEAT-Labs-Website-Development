@@ -124,6 +124,10 @@ class ModelLoader {
         this.resetBtn = null;
         this.xrayBtn = null;
         this.fullscreenBtn = null;
+        this.cameraModeBtn = null;
+
+        // Camera mode
+        this.cameraMode = 'orbit';
 
         // Turret / gun rig
         this.rigConfig = {
@@ -860,6 +864,18 @@ class ModelLoader {
         controlsContainer.style.opacity = '0';
         controlsContainer.style.pointerEvents = 'none';
 
+        // Camera mode button
+        const cameraModeBtn = document.createElement('button');
+        cameraModeBtn.type = 'button';
+        cameraModeBtn.className = 'mv-btn mv-camera-btn';
+        cameraModeBtn.innerHTML = '<i class="fas fa-video"></i>';
+        cameraModeBtn.dataset.mvTip = 'Camera mode: Orbit';
+        cameraModeBtn.setAttribute('aria-label', 'Toggle camera mode');
+        cameraModeBtn.addEventListener('click', () => this.toggleCameraMode());
+
+        controlsContainer.appendChild(cameraModeBtn);
+        this.cameraModeBtn = cameraModeBtn;
+
         // Fullscreen button
         const fullscreenBtn = document.createElement('button');
         fullscreenBtn.type = 'button';
@@ -899,6 +915,7 @@ class ModelLoader {
 
         this.updateQualityButton();
         this.updateEnvironmentButton();
+        this.updateCameraModeButton();
     }
 
     // Fade the controls in
@@ -1850,6 +1867,7 @@ class ModelLoader {
             this.showControls();
             this.updateQualityButton();
             this.updateEnvironmentButton();
+            this.updateCameraModeButton();
         } catch (error) {
             console.error('Error loading model:', error);
             this.hideLoadingState();
@@ -2092,6 +2110,23 @@ class ModelLoader {
         const tip = isFs ? 'Exit fullscreen' : 'Enter fullscreen';
         btn.dataset.mvTip = tip;
         btn.setAttribute('aria-label', tip);
+    }
+
+    // Camera mode toggle
+    toggleCameraMode() {
+        this.cameraMode = this.cameraMode === 'orbit' ? 'free' : 'orbit';
+        this.updateCameraModeButton();
+    }
+
+    updateCameraModeButton() {
+        const btn = this.cameraModeBtn;
+        if (!btn) return;
+        const isFree = this.cameraMode === 'free';
+        btn.classList.toggle('active', isFree);
+        btn.innerHTML = '<i class="fas fa-video"></i>';
+        btn.dataset.mvTip = isFree
+            ? 'Camera Mode: Free Cam'
+            : 'Camera Mode: Orbit';
     }
 
     toggleFullscreen() {
