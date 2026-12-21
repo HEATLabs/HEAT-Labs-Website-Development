@@ -157,6 +157,9 @@ class ModelLoader {
             roll: 0,
             velocity: new THREE.Vector3(),
             desired: new THREE.Vector3(),
+            axisForward: new THREE.Vector3(),
+            axisRight: new THREE.Vector3(),
+            axisUp: new THREE.Vector3(),
             offset: new THREE.Vector3(),
             euler: new THREE.Euler(0, 0, 0, 'YXZ'),
             keys: new Set(),
@@ -2241,8 +2244,11 @@ class ModelLoader {
             const dy = e.clientY - fc.lastY;
             fc.lastX = e.clientX;
             fc.lastY = e.clientY;
-            fc.yaw -= dx * cfg.lookSpeed;
-            fc.pitch = THREE.MathUtils.clamp(fc.pitch - dy * cfg.lookSpeed, -maxPitch, maxPitch);
+            const cr = Math.cos(fc.roll), sr = Math.sin(fc.roll);
+            const turn = dx * cr + dy * sr;
+            const tilt = dx * sr - dy * cr;
+            fc.yaw -= turn * cfg.lookSpeed;
+            fc.pitch = THREE.MathUtils.clamp(fc.pitch + tilt * cfg.lookSpeed, -maxPitch, maxPitch);
         });
 
         const endLook = (e) => {
@@ -2489,14 +2495,16 @@ class ModelLoader {
         const strafe = axis(cfg.keys.right, cfg.keys.left);
         const vert = axis(cfg.keys.up, cfg.keys.down);
 
-        const sinY = Math.sin(fc.yaw), cosY = Math.cos(fc.yaw);
-        const sinP = Math.sin(fc.pitch), cosP = Math.cos(fc.pitch);
+        const q = this.camera.quaternion;
+        fc.axisForward.set(0, 0, -1).applyQuaternion(q);
+        fc.axisRight.set(1, 0, 0).applyQuaternion(q);
+        fc.axisUp.set(0, 1, 0).applyQuaternion(q);
+
         const desired = fc.desired;
-        desired.set(
-            -sinY * cosP * fwd + cosY * strafe,
-            sinP * fwd + vert,
-            -cosY * cosP * fwd - sinY * strafe
-        );
+        desired.set(0, 0, 0)
+            .addScaledVector(fc.axisForward, fwd)
+            .addScaledVector(fc.axisRight, strafe)
+            .addScaledVector(fc.axisUp, vert);
         if (desired.lengthSq() > 1) desired.normalize();
         desired.multiplyScalar(cfg.speedLevels[cfg.speedLevel - 1]);
 
