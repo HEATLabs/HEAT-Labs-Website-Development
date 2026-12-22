@@ -1,4 +1,5 @@
 // 3D Model Loader
+const MV_DEV_MODE = true;
 class ModelLoader {
     constructor(containerId) {
         this.container = document.getElementById(containerId);
@@ -295,6 +296,11 @@ class ModelLoader {
 
         // Controls UI container
         this.controlsContainer = null;
+
+        // Dev mode
+        this.dev = null;
+        this.devBtn = null;
+        this.loadTimes = {};
 
         this.init();
     }
@@ -908,6 +914,20 @@ class ModelLoader {
         controlsContainer.className = 'model-viewer-controls mv-controls-br model-viewer-controls--hidden';
         controlsContainer.style.opacity = '0';
         controlsContainer.style.pointerEvents = 'none';
+
+        // Dev Mode button
+        if (MV_DEV_MODE) {
+            const devBtn = document.createElement('button');
+            devBtn.type = 'button';
+            devBtn.className = 'mv-btn mv-dev-btn';
+            devBtn.innerHTML = '<i class="fas fa-code"></i>';
+            devBtn.dataset.mvTip = 'Dev Mode is off. Click to turn it on';
+            devBtn.setAttribute('aria-label', 'Dev Mode');
+            devBtn.setAttribute('aria-pressed', 'false');
+            devBtn.addEventListener('click', () => this.toggleDevMode());
+            controlsContainer.appendChild(devBtn);
+            this.devBtn = devBtn;
+        }
 
         // X-Ray button
         const xrayBtn = document.createElement('button');
@@ -1692,7 +1712,11 @@ class ModelLoader {
             this.gltfLoader = loader;
         }
         return new Promise((resolve, reject) => {
-            this.gltfLoader.load(url, resolve, onProgress, reject);
+            const start = performance.now();
+            this.gltfLoader.load(url, (glb) => {
+                this.loadTimes[url] = performance.now() - start;
+                resolve(glb);
+            }, onProgress, reject);
         });
     }
 
@@ -2781,6 +2805,319 @@ class ModelLoader {
         if (this.renderer && this.scene && this.camera) {
             this.renderer.render(this.scene, this.camera);
         }
+
+        if (this.dev) this.devFrame(delta);
+    }
+
+    // Dev mode
+    toggleDevMode() {
+        if (!MV_DEV_MODE || !this.model) return;
+        const on = !this.dev;
+        if (on) this.enableDevMode();
+        else this.disableDevMode();
+        this.devBtn.classList.toggle('active', on);
+        this.devBtn.setAttribute('aria-pressed', String(on));
+        this.devBtn.dataset.mvTip = `Dev Mode is ${on ? 'on. Click to turn it off' : 'off. Click to turn it on'}`;
+    }
+
+    enableDevMode() {
+        const options = [
+            ['modelBox', 'Model bounding box', true],
+            ['meshBoxes', 'Mesh bounding boxes', true],
+            ['axes', 'Axes (X red, Y green, Z blue)', true],
+            ['grid', 'Unit grid', true],
+            ['pivots', 'Turret / gun pivots', true],
+            ['lights', 'Light and shadow helpers', false],
+            ['wireframe', 'Wireframe', false]
+        ];
+
+        const panel = document.createElement('div');
+        panel.className = 'mv-dev-panel';
+
+        const d = this.dev = {
+            panel,
+            flags: {},
+            helpers: [],
+            meshHelpers: [],
+            model: null,
+            selected: null,
+            selectedHelper: null,
+            frames: 0,
+            time: 0,
+            fps: 0
+        };
+
+        options.forEach(([key, label, initial]) => {
+            d.flags[key] = initial;
+            const row = document.createElement('label');
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.checked = initial;
+            box.addEventListener('change', () => {
+                d.flags[key] = box.checked;
+                this.buildDevHelpers();
+                box.blur(); // a focused input would swallow free cam keys
+            });
+            row.append(box, ' ' + label);
+            panel.appendChild(row);
+        });
+
+        const actions = document.createElement('div');
+        actions.className = 'mv-dev-actions';
+        const addAction = (label, fn) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = label;
+            b.addEventListener('click', () => { fn(); b.blur(); });
+            actions.appendChild(b);
+        };
+        addAction('Log model tree', () => this.logModelTree());
+        addAction('Copy report', () => {
+            const text = d.output.textContent;
+            const fallback = () => console.log(text);
+            if (navigator.clipboard) navigator.clipboard.writeText(text).catch(fallback);
+            else fallback();
+        });
+        panel.appendChild(actions);
+
+        d.output = document.createElement('pre');
+        panel.appendChild(d.output);
+        this.container.appendChild(panel);
+
+        // Click (not drag) a part of the model to inspect it
+        const canvas = this.renderer.domElement;
+        let down = null;
+        d.onDown = (e) => { down = e.button === 0 ? [e.clientX, e.clientY] : null; };
+        d.onUp = (e) => {
+            if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 4) return;
+            this.pickDevMesh(e);
+        };
+        canvas.addEventListener('pointerdown', d.onDown);
+        canvas.addEventListener('pointerup', d.onUp);
+
+        this.buildDevHelpers();
+        this.updateDevStats();
+    }
+
+    disableDevMode() {
+        const d = this.dev;
+        if (!d) return;
+        this.clearDevHelpers();
+        const canvas = this.renderer.domElement;
+        canvas.removeEventListener('pointerdown', d.onDown);
+        canvas.removeEventListener('pointerup', d.onUp);
+        d.panel.remove();
+        this.dev = null;
+    }
+
+    getMaterials(mesh) {
+        return Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    }
+
+    setDevWireframe(model, on) {
+        if (!model) return;
+        model.traverse((o) => {
+            if (o.isMesh) this.getMaterials(o).forEach(m => { m.wireframe = on; });
+        });
+    }
+
+    addDevHelper(helper) {
+        this.scene.add(helper);
+        this.dev.helpers.push(helper);
+        return helper;
+    }
+
+    clearDevHelpers() {
+        const d = this.dev;
+        this.setDevWireframe(d.model, false);
+        d.helpers.forEach((h) => {
+            this.scene.remove(h);
+            h.traverse((o) => {
+                if (o.geometry) o.geometry.dispose();
+                if (o.material) this.getMaterials(o).forEach(m => m.dispose());
+            });
+        });
+        d.helpers = [];
+        d.meshHelpers = [];
+        d.pivots = [];
+        d.modelBoxHelper = null;
+        d.selectedHelper = null;
+    }
+
+    // Rebuilt on every checkbox change and whenever the SD / HD model is swapped
+    buildDevHelpers() {
+        const d = this.dev;
+        this.clearDevHelpers();
+        if (d.model !== this.model) d.selected = null;
+        d.model = this.model;
+        const f = d.flags;
+
+        this.model.updateMatrixWorld(true);
+        if (f.modelBox) {
+            d.modelBox = new THREE.Box3().setFromObject(this.model);
+            d.modelBoxHelper = this.addDevHelper(new THREE.Box3Helper(d.modelBox, 0x00e5ff));
+        }
+        if (f.meshBoxes) {
+            this.model.traverse((o) => {
+                if (o.isMesh) d.meshHelpers.push(this.addDevHelper(new THREE.BoxHelper(o, 0xff00ff)));
+            });
+        }
+        if (f.axes) this.addDevHelper(new THREE.AxesHelper(5));
+        if (f.grid) this.addDevHelper(new THREE.GridHelper(20, 20)).position.y = 0.01;
+        if (f.pivots && this.rig) {
+            [[this.rig.turret, 0xffff00], [this.rig.gun, 0xff3333]].forEach(([part, color]) => {
+                if (!part) return;
+                const dot = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.08, 12, 8),
+                    new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true })
+                );
+                dot.renderOrder = 1000;
+                dot.position.copy(part.node.parent.localToWorld(part.pivot.clone()));
+                this.addDevHelper(dot);
+            });
+        }
+        if (f.lights) {
+            this.addDevHelper(new THREE.DirectionalLightHelper(this.lights.directional, 1));
+            this.addDevHelper(new THREE.DirectionalLightHelper(this.lights.fill, 1));
+            this.addDevHelper(new THREE.CameraHelper(this.lights.directional.shadow.camera));
+        }
+        if (d.selected) {
+            d.selectedHelper = this.addDevHelper(new THREE.BoxHelper(d.selected, 0x00ff00));
+        }
+        this.setDevWireframe(this.model, f.wireframe);
+    }
+
+    pickDevMesh(e) {
+        const d = this.dev;
+        const r = this.renderer.domElement.getBoundingClientRect();
+        const pointer = new THREE.Vector2(
+            ((e.clientX - r.left) / r.width) * 2 - 1,
+            -((e.clientY - r.top) / r.height) * 2 + 1
+        );
+        const ray = new THREE.Raycaster();
+        ray.setFromCamera(pointer, this.camera);
+        // Skip fully transparent meshes such as hidden modules
+        const hit = ray.intersectObject(this.model, true)
+            .find(h => h.object.isMesh && this.getMaterials(h.object).some(m => m.opacity > 0));
+        d.selected = hit ? hit.object : null;
+        this.buildDevHelpers();
+        this.updateDevStats();
+    }
+
+    logModelTree() {
+        const lines = [];
+        const walk = (o, depth) => {
+            lines.push(`${'  '.repeat(depth)}${o.name || '(unnamed)'} [${o.type}]`);
+            o.children.forEach(c => walk(c, depth + 1));
+        };
+        walk(this.model, 0);
+        console.log(lines.join('\n'));
+        console.log('[ModelLoader] instance:', this);
+    }
+
+    devFrame(delta) {
+        const d = this.dev;
+        if (d.model !== this.model) this.buildDevHelpers();
+
+        // Keep boxes in step with turret, gun and reset movement
+        d.meshHelpers.forEach(h => h.update());
+        if (d.selectedHelper) d.selectedHelper.update();
+
+        d.frames++;
+        d.time += delta;
+        if (d.time < 0.5) return;
+        d.fps = d.frames / d.time;
+        d.frames = 0;
+        d.time = 0;
+        if (d.modelBoxHelper) d.modelBox.setFromObject(this.model);
+        this.updateDevStats();
+    }
+
+    getModelStats(model) {
+        const materials = new Set();
+        const textures = new Set();
+        let meshes = 0, vertices = 0, triangles = 0;
+        model.traverse((o) => {
+            if (!o.isMesh) return;
+            meshes++;
+            const pos = o.geometry.attributes.position;
+            vertices += pos.count;
+            triangles += (o.geometry.index ? o.geometry.index.count : pos.count) / 3;
+            this.getMaterials(o).forEach((m) => {
+                materials.add(m);
+                Object.values(m).forEach(v => { if (v && v.isTexture && v !== this.envMap) textures.add(v); });
+            });
+        });
+        return { meshes, vertices, triangles, materials: materials.size, textures: textures.size };
+    }
+
+    updateDevStats() {
+        const d = this.dev;
+        if (!d) return;
+        const info = this.renderer.info;
+        const s = this.getModelStats(this.model);
+        const size = new THREE.Box3().setFromObject(this.model).getSize(new THREE.Vector3());
+        const vec = (v) => v.toArray().map(n => n.toFixed(2)).join(', ');
+        const num = (n) => Math.round(n).toLocaleString('en-US');
+        const url = this.currentQuality === 'hd' ? this.modelPathHD : this.modelPathSD || this.modelPath;
+        const entry = url && performance.getEntriesByName(new URL(url, location.href).href).pop();
+        const bytes = entry ? entry.encodedBodySize || entry.transferSize : 0;
+        const canvas = this.renderer.domElement;
+        const gl = this.renderer.getContext();
+        const gpu = gl.getExtension('WEBGL_debug_renderer_info');
+        const nodeName = (part) => part ? part.node.name : 'none';
+
+        const lines = [
+            'PERFORMANCE',
+            `FPS ${d.fps.toFixed(0)} (${d.fps ? (1000 / d.fps).toFixed(1) : '-'} ms)`,
+            `Draw calls ${info.render.calls}, triangles ${num(info.render.triangles)}`,
+            `GPU geometries ${info.memory.geometries}, textures ${info.memory.textures}`,
+            `Shader programs ${info.programs ? info.programs.length : '-'}`,
+            performance.memory ? `JS heap ${(performance.memory.usedJSHeapSize / 1048576).toFixed(0)} MB` : 'JS heap n/a',
+            '',
+            'MODEL',
+            `Tank ID ${this.tankId}, ${this.currentQuality.toUpperCase()}`,
+            `Meshes ${s.meshes}, materials ${s.materials}, textures ${s.textures}`,
+            `Vertices ${num(s.vertices)}, triangles ${num(s.triangles)}`,
+            `Size ${vec(size)}`,
+            `Scale ${this.model.scale.x.toFixed(4)}`,
+            `Load ${this.loadTimes[url] ? (this.loadTimes[url] / 1000).toFixed(2) + ' s' : 'n/a'}, ${bytes ? (bytes / 1048576).toFixed(2) + ' MB' : 'size n/a'}`,
+            `${url}`,
+            '',
+            'CAMERA',
+            `Mode ${this.cameraMode}, FOV ${this.camera.fov}`,
+            `Position ${vec(this.camera.position)}`,
+            `Target ${vec(this.controls.target)}`,
+            `Distance ${this.camera.position.distanceTo(this.controls.target).toFixed(2)}`,
+            '',
+            'RIG',
+            `Turret ${nodeName(this.rig && this.rig.turret)} ${this.turretAngle.toFixed(1)}°`,
+            `Gun ${nodeName(this.rig && this.rig.gun)} ${this.gunAngle.toFixed(1)}°`,
+            '',
+            'SCENE',
+            `Environment ${this.currentEnvironment}, HDRI ${this.hdriActive ? 'on' : 'off'}`,
+            `X-Ray ${this.xray ? 'on' : 'off'}`,
+            `Canvas ${canvas.width} x ${canvas.height} @ ${this.renderer.getPixelRatio()}x`,
+            `GPU ${gpu ? gl.getParameter(gpu.UNMASKED_RENDERER_WEBGL) : 'n/a'}`,
+            '',
+            'SELECTED (click a part)'
+        ];
+
+        const m = d.selected;
+        if (m) {
+            const pos = m.geometry.attributes.position;
+            lines.push(
+                `Name ${m.name || '(unnamed)'}`,
+                `Parent ${m.parent.name || '(unnamed)'}`,
+                `Material ${this.getMaterials(m).map(x => x.name || x.type).join(', ')}`,
+                `Triangles ${num((m.geometry.index ? m.geometry.index.count : pos.count) / 3)}`,
+                `World position ${vec(m.getWorldPosition(new THREE.Vector3()))}`
+            );
+        } else {
+            lines.push('nothing');
+        }
+        // textContent, so names from the GLB are never parsed as HTML
+        d.output.textContent = lines.join('\n');
     }
 }
 
