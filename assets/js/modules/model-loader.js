@@ -184,7 +184,9 @@ class ModelLoader {
             turretPattern: /turret/i,
             turretExclude: /gun|barrel|cannon|mantlet|coax|machine|smoke|(^|[^a-z])mg([^a-z]|$)/i,
             gunPattern: /gun|cannon|barrel/i,
-            gunExclude: /machine|coax|smoke|launcher|loader|commander|sight|hatch|(^|[^a-z])mg([^a-z]|$)/i,
+            gunExclude: /machine|coax|smoke|launcher|loader|commander|sight|hatch|cloth|canvas|cover|tarp|(^|[^a-z])mg([^a-z]|$)/i,
+            gunPrimary: /^((base|main)[\s_.-]*)?((gun|cannon|barrel)[\s_.-]*)+\d*$/i,
+            gunAccessory: /armou?r|custom|mantlet|mount|shield|camo|decal/i,
 
             // Gun elevation limits in degrees
             gunMinDeg: -8,
@@ -1456,24 +1458,24 @@ class ModelLoader {
         return false;
     }
 
-    // Finds a node by exact name first, then by pattern. The shallowest match wins.
-    findRigNode(model, { names = [], pattern, exclude = null, within = null }) {
+    // Finds a node by exact name first, then by pattern. The highest rank wins,
+    findRigNode(model, { names = [], pattern, exclude = null, prefer = null, rank = () => 0 }) {
         for (const n of names) {
             const found = model.getObjectByName(n);
             if (found && found !== model) return found;
         }
-        const root = within || model;
         let best = null;
-        let bestDepth = Infinity;
-        root.traverse((o) => {
-            if (o === model || o === within || !o.name) return;
+        let bestScore = null;
+        model.traverse((o) => {
+            if (o === model || o === prefer || !o.name) return;
             if (!pattern.test(o.name) || (exclude && exclude.test(o.name))) return;
             let depth = 0;
-            let p = o;
-            while (p && p !== root) { depth++; p = p.parent; }
-            if (depth < bestDepth) {
+            for (let p = o; p && p !== model; p = p.parent) depth++;
+            const score = [rank(o.name), prefer && this.isAncestor(prefer, o) ? 1 : 0, -depth];
+            const i = bestScore ? score.findIndex((v, k) => v !== bestScore[k]) : 0;
+            if (i >= 0 && (!bestScore || score[i] > bestScore[i])) {
                 best = o;
-                bestDepth = depth;
+                bestScore = score;
             }
         });
         return best;
@@ -1525,15 +1527,13 @@ class ModelLoader {
             exclude: cfg.turretExclude
         });
 
+        // Search the whole model
         let gunNode = this.findRigNode(model, {
             names: cfg.gunNames,
             pattern: cfg.gunPattern,
             exclude: cfg.gunExclude,
-            within: turretNode
-        }) || this.findRigNode(model, {
-            names: cfg.gunNames,
-            pattern: cfg.gunPattern,
-            exclude: cfg.gunExclude
+            prefer: turretNode,
+            rank: (name) => cfg.gunPrimary.test(name) ? 2 : cfg.gunAccessory.test(name) ? 0 : 1
         });
 
         // The gun must be a separate node that does not contain the turret
