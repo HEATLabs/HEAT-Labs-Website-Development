@@ -155,6 +155,16 @@
 	margin: auto 0;
 }
 
+.mv-look-btn {
+	position: absolute;
+	left: calc(100% + var(--mv-gap));
+	top: calc(50% - var(--mv-gauge-h) / 2 - var(--mv-look-offset));
+}
+
+.mv-btn.mv-look-btn {
+	font-size: 14px;
+}
+
 /* Button tooltips */
 .mv-btn[data-mv-tip]::after {
 	content: attr(data-mv-tip);
@@ -199,14 +209,17 @@
 }
 
 /* Reset */
-.mv-reset-btn[data-mv-tip]::after {
+.mv-reset-btn[data-mv-tip]::after,
+.mv-look-btn[data-mv-tip]::after {
 	left: calc(100% + 10px);
 	top: 50%;
 	transform: translate(-4px, -50%);
 }
 
 .mv-reset-btn[data-mv-tip]:hover::after,
-.mv-reset-btn[data-mv-tip]:focus-visible::after {
+.mv-reset-btn[data-mv-tip]:focus-visible::after,
+.mv-look-btn[data-mv-tip]:hover::after,
+.mv-look-btn[data-mv-tip]:focus-visible::after {
 	transform: translate(0, -50%);
 }
 
@@ -403,6 +416,8 @@
 	--mv-dial: 124px;
 	--mv-gap: 16px;
 	--mv-readout-w: 140px;
+	--mv-gauge-h: 136px;
+	--mv-look-offset: 34px;
 	position: absolute;
 	left: 16px;
 	bottom: 16px;
@@ -531,7 +546,7 @@
 	gap: 3px;
 	box-sizing: border-box;
 	width: 26px;
-	height: 136px;
+	height: var(--mv-gauge-h);
 	padding: 5px 0;
 	border: 1px solid var(--border-color);
 	border-radius: 13px;
@@ -693,10 +708,8 @@
 	.mv-dial-wrap {
 		--mv-dial: 100px;
 		--mv-readout-w: 120px;
-	}
-
-	.mv-gauge {
-		height: 112px;
+		--mv-gauge-h: 112px;
+		--mv-look-offset: 38px;
 	}
 
 	.mv-dial-readout {
@@ -732,7 +745,7 @@
 	z-index: 8;
 	box-sizing: border-box;
 	width: 260px;
-	max-height: calc(100% - 275px);
+	max-height: calc(100% - 315px);
 	min-height: 140px;
 	overflow: auto;
 	padding: 10px;
@@ -788,6 +801,6 @@
 		top: 112px;
 		left: 12px;
 		width: 200px;
-		max-height: calc(100% - 300px);
+		max-height: calc(100% - 340px);
 	}
 }

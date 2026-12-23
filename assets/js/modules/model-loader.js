@@ -59,9 +59,9 @@ class ModelLoader {
         this.environmentOptions = [
             {
                 id: 'default',
-                name: 'Studio',
-                tip: 'Default studio environment',
-                unavailableTip: 'Default environment is not available.',
+                name: 'Showcase',
+                tip: 'Default showcase environment',
+                unavailableTip: 'Showcase environment is not available.',
                 available: () => true
             },
             {
@@ -413,6 +413,7 @@ class ModelLoader {
         this.envMap = null;
         this.envMapTarget = null;
         this.hdriCache = new Map();
+        this.lookAtCamera = false;
         this.defaultBackground = null;
         this.baseLightIntensity = null;
 
@@ -1537,6 +1538,9 @@ class ModelLoader {
                     </div>
                     <span>&minus;</span>
                 </div>
+                <button type="button" class="mv-btn mv-btn--sm mv-look-btn" data-mv-tip="Aim turret and gun at camera" aria-label="Look at Me" aria-pressed="false">
+                    <svg class="mv-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 2v5M12 17v5M2 12h5M17 12h5"/><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                </button>
             </div>
             <div class="mv-dial-footer">
                 <div class="mv-dial-readout">
@@ -1556,6 +1560,9 @@ class ModelLoader {
         const resetBtn = wrap.querySelector('.mv-reset-btn');
         resetBtn.addEventListener('click', () => this.resetView());
         this.resetBtn = resetBtn;
+
+        this.lookBtn = wrap.querySelector('.mv-look-btn');
+        this.lookBtn.addEventListener('click', () => this.setLookAtCamera(!this.lookAtCamera));
 
         const dial = wrap.querySelector('.mv-dial');
         this.dialRefs = {
@@ -1592,6 +1599,7 @@ class ModelLoader {
             // Only the outer ring is interactive, the centre is just decoration
             if (zoneAt(e) !== 'turret' || !this.rig.turret) return;
             const zone = 'turret';
+            this.setLookAtCamera(false);
 
             e.preventDefault();
             e.stopPropagation();
@@ -1682,6 +1690,7 @@ class ModelLoader {
             const handleY = handle.top + handle.height / 2;
             const offset = Math.abs(e.clientY - handleY) <= handle.height / 2 + 4 ? e.clientY - handleY : 0;
 
+            this.setLookAtCamera(false);
             this.gaugeDrag = { id: e.pointerId, offset };
             gauge.classList.add('is-dragging');
             this.gunTarget = valueAt(e.clientY, offset);
@@ -1833,6 +1842,8 @@ class ModelLoader {
         let turret = null;
         let gun = null;
         let turretPivotWorld = null;
+        let gunPivotWorld = null;
+        let gunForward = new THREE.Vector3(0, 0, -1);
 
         // Turret
         if (turretNode) {
@@ -1887,9 +1898,17 @@ class ModelLoader {
                 pivotWorld[key] = rear + sign * length * 0.12;
             }
             gun = this.makeRigPart(gunNode, pitchAxis, pivotWorld, model);
+            gunPivotWorld = pivotWorld.clone();
+            gunForward = forward;
         }
 
-        const rig = (turret || gun) ? { turret, gun } : null;
+        const toModel = (v) => v ? model.worldToLocal(v.clone()) : null;
+        const aim = {
+            forward: gunForward,
+            turretPivot: toModel(turretPivotWorld),
+            gunPivot: toModel(gunPivotWorld || turretPivotWorld)
+        };
+        const rig = (turret || gun) ? { turret, gun, aim } : null;
         model.userData.mvRig = rig;
 
         if (rig) {
@@ -1919,11 +1938,48 @@ class ModelLoader {
         if (rig.gun) this.poseRigPart(rig.gun, THREE.MathUtils.degToRad(this.gunAngle));
     }
 
+    setLookAtCamera(on) {
+        this.lookAtCamera = !!on;
+        const btn = this.lookBtn;
+        if (!btn) return;
+        btn.setAttribute('aria-pressed', String(this.lookAtCamera));
+        btn.classList.toggle('active', this.lookAtCamera);
+    }
+
+    // Sets the turret and gun targets so the barrel points at the camera
+    aimAtCamera() {
+        const aim = this.rig.aim;
+        if (!aim || !this.model || !this.camera) return;
+
+        this.model.updateMatrixWorld();
+        const cam = this.model.worldToLocal(this.camera.position.clone());
+        const f = aim.forward;
+        const up = new THREE.Vector3(0, 1, 0);
+        const gunPivot = aim.gunPivot.clone();
+
+        if (this.rig.turret) {
+            const d = cam.clone().sub(aim.turretPivot);
+            // Angle from the gun's rest direction to the camera, counter clockwise seen from above
+            const yaw = Math.atan2(f.z * d.x - f.x * d.z, f.x * d.x + f.z * d.z);
+            // Dial angles run clockwise. Take the shortest way round
+            const wanted = -THREE.MathUtils.radToDeg(yaw);
+            this.turretTarget += ((((wanted - this.turretTarget) % 360) + 540) % 360) - 180;
+            // The gun's pivot swings round with the turret (if this isnt ABV)
+            gunPivot.sub(aim.turretPivot).applyAxisAngle(up, yaw).add(aim.turretPivot);
+        }
+
+        if (this.rig.gun) {
+            const d = cam.sub(gunPivot);
+            this.gunTarget = THREE.MathUtils.radToDeg(Math.atan2(d.y, Math.hypot(d.x, d.z)));
+        }
+    }
+
     // Eases the model toward the dial every frame
     updateRig(delta) {
         if (!this.rig) return;
 
         const cfg = this.rigConfig;
+        if (this.lookAtCamera) this.aimAtCamera();
         this.gunTarget = Math.min(cfg.gunMaxDeg, Math.max(cfg.gunMinDeg, this.gunTarget));
 
         const k = 1 - Math.exp(-delta * cfg.smoothing);
@@ -1945,6 +2001,7 @@ class ModelLoader {
 
     // Sends the turret and gun back to their original pose by the shortest way round
     resetRig() {
+        this.setLookAtCamera(false);
         const shift = (((this.turretTarget + 180) % 360 + 360) % 360 - 180) - this.turretTarget;
         this.turretTarget += shift;
         this.turretAngle += shift;
