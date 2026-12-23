@@ -70,14 +70,55 @@ class ModelLoader {
                 tip: 'HEAT Labs hangar environment',
                 unavailableTip: 'Hangar environment is not available yet.',
                 available: () => true
+            },
+            {
+                id: 'greenscreen',
+                name: 'Greenscreen',
+                tip: 'Solid green backdrop for cutouts',
+                unavailableTip: 'Greenscreen environment is not available.',
+                available: () => true
+            },
+            {
+                id: 'lightweight',
+                name: 'Lightweight',
+                tip: 'Flat even lighting, no shadows',
+                unavailableTip: 'Lightweight environment is not available.',
+                available: () => true
             }
         ];
         this.environmentPresets = {
             default: {
-                hdriUrl: "https://cdn4.heatlabs.net/environments/HDRI/rogland_moonlit_night_1k.exr",
-                hdriIntensity: 0.6,
-                hdriFloorIntensity: 0.6,
-                hdriShowBackground: false,
+                lighting: {
+                    toneMapping: 'aces',      // aces, linear, reinhard, cineon, none
+                    exposure: 1,
+                    // Image based lighting. url: "" turns it off
+                    hdri: {
+                        url: "https://cdn4.heatlabs.net/environments/HDRI/snow_field_2_puresky_1k.exr",
+                        intensity: 0.6,       // on the tank
+                        floorIntensity: 0.6,  // on the floor
+                        rotation: 20,         // degrees
+                        showBackground: false,
+                        backgroundBlurriness: 0.4
+                    },
+                    // Multipliers for the lights below while the HDRI is active (0 = off)
+                    lightScale: { ambient: 0.25, key: 0.8, fill: 0.0 },
+                    ambient: { color: 0x404040, intensity: 0.6 * Math.PI },
+                    // Key light (main floodlight)
+                    key: {
+                        color: 0xffffff, intensity: 1 * Math.PI,
+                        position: [10, 10, 5], target: [0, 0, 0], castShadow: true,
+                        shadow: { mapSize: 2048, near: 1, far: 30, size: 6, bias: -0.0004, normalBias: 0.02, radius: 4 }
+                    },
+                    // Fill light
+                    fill: {
+                        color: 0xffffff, intensity: 0.3 * Math.PI,
+                        position: [-5, 5, -5], target: [0, 0, 0], castShadow: false,
+                        shadow: { mapSize: 2048, near: 1, far: 30, size: 6, bias: -0.0004, normalBias: 0.02, radius: 4 }
+                    },
+                    shadowOpacity: 0.45,       // tank shadow on the ground
+                    // Soft light pool painted on the studio floor
+                    floorGlow: { color: '255, 255, 255', size: 28, center: 0.14, middle: 0.06 }
+                },
                 floor: {
                     mode: 'pbr',
                     pbr: {
@@ -95,16 +136,121 @@ class ModelLoader {
                 }
             },
             hangar: {
-                hdriUrl: "https://cdn4.heatlabs.net/environments/HDRI/rogland_moonlit_night_1k.exr",
-                hdriIntensity: 0.6,
-                hdriFloorIntensity: 0.6,
-                hdriShowBackground: false,
+                lighting: {
+                    toneMapping: 'aces',      // aces, linear, reinhard, cineon, none
+                    exposure: 1,
+                    // Image based lighting. url: "" turns it off
+                    hdri: {
+                        url: "https://cdn4.heatlabs.net/environments/HDRI/snow_field_2_puresky_1k.exr",
+                        intensity: 0.6,       // on the tank
+                        floorIntensity: 0.6,  // on the floor
+                        rotation: 20,         // degrees
+                        showBackground: false,
+                        backgroundBlurriness: 0.4
+                    },
+                    // Multipliers for the lights below while the HDRI is active (0 = off)
+                    lightScale: { ambient: 0.25, key: 0.8, fill: 0.0 },
+                    ambient: { color: 0x404040, intensity: 0.6 * Math.PI },
+                    // Key light (main floodlight)
+                    key: {
+                        color: 0xffffff, intensity: 1 * Math.PI,
+                        position: [0, 14, 0], target: [0, 0, 0], castShadow: true,
+                        shadow: { mapSize: 2048, near: 1, far: 30, size: 6, bias: -0.0004, normalBias: 0.02, radius: 4 }
+                    },
+                    // Fill light
+                    fill: {
+                        color: 0xffffff, intensity: 0.3 * Math.PI,
+                        position: [0, 14, 0], target: [0, 0, 0], castShadow: false,
+                        shadow: { mapSize: 2048, near: 1, far: 30, size: 6, bias: -0.0004, normalBias: 0.02, radius: 4 }
+                    },
+                    shadowOpacity: 0.45,       // tank shadow on the ground
+                    // Lights built into hangar.glb, if it has any. Their names are logged to the console
+                    modelLights: {
+                        enabled: true,
+                        intensityScale: 1,
+                        castShadow: false,
+                        overrides: {}
+                    }
+                },
+                // 3D scene around the tank. It replaces the studio floor
                 scene: {
                     url: "https://cdn4.heatlabs.net/environments/hangar/hangar.glb",
                     fitSize: 40,          // longest horizontal side in viewer units, used when scale is null
                     scale: null,          // set a number to size the hangar by hand
                     rotationY: 0,         // degrees
                     offset: [0, 0, 0]     // nudge after auto placement (x, y, z)
+                }
+            },
+            greenscreen: {
+                allowUnderside: true,         // camera may go below the floor line
+                background: 0x00b140,         // chroma key green
+                showFloor: false,
+                fog: false,                   // fog would darken the tank against the green
+                lighting: {
+                    toneMapping: 'aces',      // aces, linear, reinhard, cineon, none
+                    exposure: 1,
+                    // Image based lighting. url: "" turns it off
+                    hdri: {
+                        url: "https://cdn4.heatlabs.net/environments/HDRI/snow_field_2_puresky_1k.exr",
+                        intensity: 0.6,       // on the tank
+                        floorIntensity: 0.6,  // on the floor
+                        rotation: 20,         // degrees
+                        showBackground: false,
+                        backgroundBlurriness: 0.4
+                    },
+                    // Multipliers for the lights below while the HDRI is active (0 = off)
+                    lightScale: { ambient: 0.25, key: 0.8, fill: 0.0 },
+                    ambient: { color: 0x404040, intensity: 0.6 * Math.PI },
+                    // Key light (main floodlight)
+                    key: {
+                        color: 0xffffff, intensity: 1 * Math.PI,
+                        position: [0, 14, 0], target: [0, 0, 0], castShadow: false,
+                        shadow: { mapSize: 2048, near: 1, far: 30, size: 6, bias: -0.0004, normalBias: 0.02, radius: 4 }
+                    },
+                    // Fill light
+                    fill: {
+                        color: 0xffffff, intensity: 0.3 * Math.PI,
+                        position: [0, 14, 0], target: [0, 0, 0], castShadow: false,
+                        shadow: { mapSize: 2048, near: 1, far: 30, size: 6, bias: -0.0004, normalBias: 0.02, radius: 4 }
+                    },
+                    shadowOpacity: 0.45        // tank shadow on the ground
+                }
+            },
+            lightweight: {
+                allowUnderside: true,         // camera may go below the floor line
+                background: 0x1a1a1a,
+                showFloor: false,
+                fog: false,
+                lighting: {
+                    toneMapping: 'none',      // keeps the texture colours as they are
+                    exposure: 1,
+                    // flat shows the texture colours directly: same on every side, no reflections
+                    flat: {
+                        brightness: 1,        // lower if too bright
+                        shading: 1            // baked shading from the model textures, 0 to 1
+                    },
+                    hdri: {
+                        url: "",
+                        intensity: 0,
+                        floorIntensity: 0,
+                        rotation: 0,
+                        showBackground: false,
+                        backgroundBlurriness: 0
+                    },
+                    lightScale: { ambient: 1, key: 1, fill: 1 },
+                    // All off. Give one an intensity to switch it on
+                    ambient: { color: 0xffffff, intensity: 0 },
+                    key: {
+                        color: 0xffffff, intensity: 0,
+                        position: [0, 14, 0], target: [0, 0, 0], castShadow: false,
+                        shadow: { mapSize: 512, near: 1, far: 30, size: 6, bias: -0.0004, normalBias: 0.02, radius: 1 }
+                    },
+                    fill: {
+                        color: 0xffffff, intensity: 0,
+                        position: [0, 14, 0], target: [0, 0, 0], castShadow: false,
+                        shadow: { mapSize: 512, near: 1, far: 30, size: 6, bias: -0.0004, normalBias: 0.02, radius: 1 }
+                    },
+                    shadowOpacity: 0
                 }
             }
         };
@@ -247,40 +393,26 @@ class ModelLoader {
         this.floorGridMesh = null;
         this.shadowGround = null;
 
+        // Shared by all model materials
+        this.flatUniforms = {
+            uFlat: { value: 0 },
+            uFlatBrightness: { value: 1 },
+            uFlatShading: { value: 1 }
+        };
+
         // Shared fade uniforms
         this.floorFadeUniforms = {
             uFadeStart: { value: 3.0 },
             uFadeEnd: { value: 22.0 }
         };
 
-        // HDRI / Image Based Lighting Configuration
-        this.hdriConfig = {
-            enabled: true,
-            // Equirectangular .hdr or .exr (leave empty to disable)
-            url: "https://cdn4.heatlabs.net/environments/HDRI/rogland_moonlit_night_1k.exr",
-
-            intensity: 0.6,          // how strongly the HDRI lights the tank
-            floorIntensity: 0.6,     // how strongly the HDRI lights the floor
-            showBackground: false,   // true = HDRI is also visible as the backdrop
-            backgroundBlurriness: 0.4, // 0-1, only used when showBackground is true
-            rotation: 20,             // degrees, spins the environment around Y
-
-            // Tone mapping while the HDRI is active: aces, linear, reinhard, cineon, none
-            toneMapping: 'aces',
-            exposure: 1,
-
-            // The HDRI already provides ambient/fill light, so scale the manual lights down when it's active
-            lightScale: {
-                ambient: 0.25,
-                directional: 0.8,
-                fill: 0.0
-            }
-        };
+        this.hdriConfig = {};
 
         this.hdriActive = false;
         this.hdriPromise = null;
         this.envMap = null;
         this.envMapTarget = null;
+        this.hdriCache = new Map();
         this.defaultBackground = null;
         this.baseLightIntensity = null;
 
@@ -322,7 +454,8 @@ class ModelLoader {
         this.scene = new THREE.Scene();
         this.defaultBackground = new THREE.Color(0x1a1a1a);
         this.scene.background = this.defaultBackground;
-        this.scene.fog = new THREE.Fog(0x1a1a1a, 20, 100);
+        this.studioFog = new THREE.Fog(0x1a1a1a, 20, 100);
+        this.scene.fog = this.studioFog;
     }
 
     setupCamera() {
@@ -384,42 +517,76 @@ class ModelLoader {
             fill: null
         };
 
-        // Ambient light
-        this.lights.ambient = new THREE.AmbientLight(0x404040, 0.6 * Math.PI);
+        this.lights.ambient = new THREE.AmbientLight();
+        this.lights.directional = new THREE.DirectionalLight(); // key light
+        this.lights.fill = new THREE.DirectionalLight();
+        const { ambient, directional, fill } = this.lights;
+        // Targets must be in the scene for their position to apply
+        this.scene.add(ambient, directional, directional.target, fill, fill.target);
 
-        this.scene.add(this.lights.ambient);
+        // Unscaled intensities, so HDRI mode can scale them and restore them later
+        this.baseLightIntensity = {};
+        this.applyLighting(this.getActiveEnvironmentPreset().lighting);
+    }
 
-        // Directional light (main light)
-        this.lights.directional = new THREE.DirectionalLight(0xffffff, 1 * Math.PI);
-        this.lights.directional.position.set(10, 10, 5);
-        this.lights.directional.castShadow = true;
+    // Applies a preset's lighting block. applyHDRIState() then applies lightScale on top
+    applyLighting(cfg) {
+        const { url, ...hdri } = cfg.hdri;
+        Object.assign(this.hdriConfig, hdri, {
+            url,
+            enabled: !!url,
+            toneMapping: cfg.toneMapping,
+            exposure: cfg.exposure,
+            lightScale: {
+                ambient: cfg.lightScale.ambient,
+                directional: cfg.lightScale.key,
+                fill: cfg.lightScale.fill
+            }
+        });
 
-        const sh = this.lights.directional.shadow;
-        sh.mapSize.set(2048, 2048);
-        sh.camera.near = 1;
-        sh.camera.far = 30;
-        sh.camera.left = -6;
-        sh.camera.right = 6;
-        sh.camera.top = 6;
-        sh.camera.bottom = -6;
-        sh.bias = -0.0004;
-        sh.normalBias = 0.02;
-        sh.radius = 4;
-        sh.camera.updateProjectionMatrix();
-        this.scene.add(this.lights.directional);
+        this.flatUniforms.uFlat.value = cfg.flat ? 1 : 0;
+        this.flatUniforms.uFlatBrightness.value = cfg.flat?.brightness ?? 1;
+        this.flatUniforms.uFlatShading.value = cfg.flat?.shading ?? 1;
 
-        // Fill light
-        this.lights.fill = new THREE.DirectionalLight(0xffffff, 0.3 * Math.PI);
-        this.lights.fill.position.set(-5, 5, -5);
-        this.lights.fill.castShadow = false;
-        this.scene.add(this.lights.fill);
+        const names = { ambient: 'ambient', directional: 'key', fill: 'fill' };
+        for (const [id, name] of Object.entries(names)) {
+            const light = this.lights[id];
+            const c = cfg[name];
+            light.color.setHex(c.color);
+            light.intensity = c.intensity;
+            light.visible = c.intensity > 0;
+            this.baseLightIntensity[id] = c.intensity;
+            if (!c.position) continue;
 
-        // Remember the original intensities so HDRI mode can scale them and restore them later
-        this.baseLightIntensity = {
-            ambient: this.lights.ambient.intensity,
-            directional: this.lights.directional.intensity,
-            fill: this.lights.fill.intensity
-        };
+            light.position.set(...c.position);
+            light.target.position.set(...c.target);
+            light.castShadow = c.castShadow;
+
+            const sh = light.shadow;
+            const o = c.shadow;
+            if (sh.map && sh.mapSize.x !== o.mapSize) {
+                sh.map.dispose();
+                sh.map = null;
+            }
+            sh.mapSize.set(o.mapSize, o.mapSize);
+            sh.bias = o.bias;
+            sh.normalBias = o.normalBias;
+            sh.radius = o.radius;
+            Object.assign(sh.camera, {
+                near: o.near, far: o.far,
+                left: -o.size, right: o.size, top: o.size, bottom: -o.size
+            });
+            sh.camera.updateProjectionMatrix();
+        }
+        if (this.shadowGround) this.shadowGround.material.opacity = cfg.shadowOpacity;
+    }
+
+    // Orbit and free cam limits. Leaving underside mode pulls the camera back up on the next frame
+    applyCameraLimits(allowUnderside) {
+        this.groundY = allowUnderside ? -Infinity : 0.1;
+        if (this.controls) {
+            this.controls.maxPolarAngle = allowUnderside ? Math.PI - 0.05 : Math.PI / 2 + 0.35;
+        }
     }
 
     // Environment preset helpers
@@ -432,12 +599,13 @@ class ModelLoader {
     applyEnvironmentPresetToConfig(id) {
         const preset = this.environmentPresets[id] || this.environmentPresets.default;
 
-        // HDRI
-        if (preset.hdriUrl !== undefined) this.hdriConfig.url = preset.hdriUrl;
-        this.hdriConfig.enabled = !!preset.hdriUrl;
-        if (preset.hdriIntensity !== undefined) this.hdriConfig.intensity = preset.hdriIntensity;
-        if (preset.hdriFloorIntensity !== undefined) this.hdriConfig.floorIntensity = preset.hdriFloorIntensity;
-        if (preset.hdriShowBackground !== undefined) this.hdriConfig.showBackground = preset.hdriShowBackground;
+        this.applyLighting(preset.lighting);
+
+        this.applyCameraLimits(preset.allowUnderside);
+
+        // Backdrop and fog
+        this.defaultBackground.setHex(preset.background ?? 0x1a1a1a);
+        this.scene.fog = preset.fog === false ? null : this.studioFog;
 
         // Floor
         if (preset.floor) {
@@ -498,6 +666,13 @@ class ModelLoader {
             return;
         }
 
+        // Each HDRI is downloaded and processed only once
+        const cached = this.hdriCache.get(cfg.url);
+        if (cached) {
+            this.useEnvironmentTarget(cached);
+            return;
+        }
+
         try {
             const source = await this.loadHDRITexture(cfg.url);
             if (!source) {
@@ -513,18 +688,18 @@ class ModelLoader {
             source.dispose();
             pmrem.dispose();
 
-            // Free the previous environment if one was loaded
-            if (this.envMapTarget) {
-                this.envMapTarget.dispose();
-            }
-            this.envMapTarget = target;
-            this.envMap = target.texture;
-
-            this.applyHDRIState(true);
+            this.hdriCache.set(cfg.url, target);
+            this.useEnvironmentTarget(target);
         } catch (error) {
             console.warn('HDRI setup failed, using default lighting:', error);
             this.applyHDRIState(false);
         }
+    }
+
+    useEnvironmentTarget(target) {
+        this.envMapTarget = target;
+        this.envMap = target.texture;
+        this.applyHDRIState(true);
     }
 
     getToneMappingConstant(name) {
@@ -599,13 +774,37 @@ class ModelLoader {
             this.model.traverse((child) => {
                 if (!child.isMesh || !child.material) return;
                 const mats = Array.isArray(child.material) ? child.material : [child.material];
-                mats.forEach(mat => setIntensity(mat, cfg.intensity));
+                mats.forEach((mat) => {
+                    setIntensity(mat, cfg.intensity);
+                    this.addFlatMode(mat);
+                });
             });
         }
 
         if (this.floorTextureMaterial) {
             setIntensity(this.floorTextureMaterial, cfg.floorIntensity);
         }
+    }
+
+    // Lets a material switch to flat colour
+    addFlatMode(mat) {
+        if (!mat.isMeshStandardMaterial || mat.userData.flatReady) return;
+        mat.userData.flatReady = true;
+        mat.onBeforeCompile = (shader) => {
+            Object.assign(shader.uniforms, this.flatUniforms);
+            const chunk = shader.fragmentShader.includes('#include <opaque_fragment>')
+                ? '#include <opaque_fragment>'
+                : '#include <output_fragment>';
+            shader.fragmentShader = 'uniform float uFlat;\nuniform float uFlatBrightness;\nuniform float uFlatShading;\n' +
+                shader.fragmentShader.replace(chunk, `
+                    vec3 flatColor = diffuseColor.rgb * uFlatBrightness;
+                    #ifdef USE_AOMAP
+                        flatColor *= mix(1.0, ambientOcclusion, uFlatShading);
+                    #endif
+                    outgoingLight = mix(outgoingLight, flatColor + totalEmissiveRadiance, uFlat);
+                    ${chunk}`);
+        };
+        mat.needsUpdate = true;
     }
 
     // Public helpers
@@ -732,14 +931,15 @@ class ModelLoader {
             poolRes / 2, poolRes / 2, 0,
             poolRes / 2, poolRes / 2, poolRes / 2
         );
-        poolGradient.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
-        poolGradient.addColorStop(0.45, 'rgba(255, 255, 255, 0.06)');
-        poolGradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        const glow = this.getActiveEnvironmentPreset().lighting.floorGlow;
+        poolGradient.addColorStop(0, `rgba(${glow.color}, ${glow.center})`);
+        poolGradient.addColorStop(0.45, `rgba(${glow.color}, ${glow.middle})`);
+        poolGradient.addColorStop(1, `rgba(${glow.color}, 0)`);
         poolCtx.fillStyle = poolGradient;
         poolCtx.fillRect(0, 0, poolRes, poolRes);
 
         const pool = new THREE.Mesh(
-            new THREE.PlaneGeometry(28, 28),
+            new THREE.PlaneGeometry(glow.size, glow.size),
             new THREE.MeshBasicMaterial({
                 map: new THREE.CanvasTexture(poolCanvas),
                 transparent: true,
@@ -884,6 +1084,7 @@ class ModelLoader {
         }
 
         this.scene.add(this.floor);
+        this.builtFloor = this.getActiveEnvironmentPreset().floor;
 
         // Floor material now exists, so give it its HDRI intensity
         this.applyEnvIntensity();
@@ -891,7 +1092,7 @@ class ModelLoader {
         // Add a ground plane for shadows (reuse if it exists)
         if (!this.shadowGround) {
             const groundMaterial = new THREE.ShadowMaterial({
-                opacity: 0.45,
+                opacity: this.getActiveEnvironmentPreset().lighting.shadowOpacity,
                 transparent: true,
                 depthWrite: false
             });
@@ -1174,13 +1375,14 @@ class ModelLoader {
 
         try {
             this.showQualityLoadingState(option.name, '');
+            await this.waitForOverlay();
 
             // Load the 3D scene first, so a failed download leaves the current environment as it was
             let nextScene = null;
             if (preset.scene) {
                 if (!this.environmentScenes[environmentId]) {
                     const glb = await this.loadGLB(preset.scene.url, (xhr) => this.updateQualityProgress(xhr));
-                    this.environmentScenes[environmentId] = this.prepareEnvironmentScene(glb.scene, preset.scene);
+                    this.environmentScenes[environmentId] = this.prepareEnvironmentScene(glb.scene, preset.scene, preset.lighting.modelLights);
                 }
                 nextScene = this.environmentScenes[environmentId];
             }
@@ -1195,17 +1397,25 @@ class ModelLoader {
             await this.hdriPromise;
 
             // Rebuild the studio floor only for presets that define one
-            if (preset.floor) await this.setupGrid();
+            if (preset.floor && this.builtFloor !== preset.floor) await this.setupGrid();
 
-            this.showEnvironmentScene(nextScene);
+            this.showEnvironmentScene(nextScene, preset.showFloor !== false);
+
+            // Dev light helpers don't follow a moved light by themselves
+            if (this.dev) this.buildDevHelpers();
 
             // Re-apply intensity to the model (if any) and floor
             this.applyEnvIntensity();
 
-            if (this.renderer && this.scene && this.camera) {
-                this.renderer.render(this.scene, this.camera);
-            }
+            // Send new textures to the GPU one per frame, not all in the first render
+            if (nextScene) await this.uploadTextures(nextScene);
+
+            // Compile the new shaders without blocking the page, where three.js supports it
+            if (this.renderer.compileAsync) await this.renderer.compileAsync(this.scene, this.camera);
+            this.renderer.render(this.scene, this.camera);
             await this.waitForNextFrame();
+            const bar = this.qualityLoadingElement?.querySelector('.model-quality-loading-bar');
+            if (bar) bar.style.width = '100%';
             this.hideQualityLoadingState();
         } catch (error) {
             console.error('Error switching environment:', environmentId, error);
@@ -1218,7 +1428,8 @@ class ModelLoader {
     }
 
     // Sizes and places an environment GLB so its floor is at y = 0, under the tank
-    prepareEnvironmentScene(root, cfg) {
+    prepareEnvironmentScene(root, cfg, lightCfg) {
+        if (lightCfg) this.applyModelLights(root, lightCfg);
         const group = new THREE.Group();
         group.name = 'environment-scene';
         group.add(root);
@@ -1253,12 +1464,26 @@ class ModelLoader {
         return group;
     }
 
+    // Applies the preset's modelLights settings to lights that came with the GLB
+    applyModelLights(root, cfg) {
+        root.traverse((o) => {
+            if (!o.isLight) return;
+            console.info('Environment light:', o.name, o.type, o.intensity);
+            o.visible = cfg.enabled;
+            o.intensity *= cfg.intensityScale;
+            o.castShadow = cfg.castShadow;
+            const { color, ...rest } = cfg.overrides[o.name] || {};
+            if (color !== undefined) o.color.setHex(color);
+            Object.assign(o, rest);
+        });
+    }
+
     // Swaps the 3D environment
-    showEnvironmentScene(next) {
+    showEnvironmentScene(next, showFloor = true) {
         if (this.activeEnvironmentScene) this.scene.remove(this.activeEnvironmentScene);
         this.activeEnvironmentScene = next;
         if (next) this.scene.add(next);
-        if (this.floor) this.floor.visible = !next;
+        if (this.floor) this.floor.visible = !next && showFloor;
         if (this.shadowGround) this.shadowGround.position.y = next ? 0.005 : 0;
     }
 
@@ -1962,6 +2187,28 @@ class ModelLoader {
         setTimeout(() => {
             if (el.parentNode) el.parentNode.removeChild(el);
         }, 300);
+    }
+
+    async uploadTextures(root) {
+        if (root.userData.texturesUploaded || !this.renderer.initTexture) return;
+        const textures = new Set();
+        root.traverse((o) => {
+            if (!o.isMesh) return;
+            this.getMaterials(o).forEach((m) => {
+                Object.values(m).forEach((v) => { if (v && v.isTexture) textures.add(v); });
+            });
+        });
+        for (const texture of textures) {
+            this.renderer.initTexture(texture);
+            await new Promise(resolve => requestAnimationFrame(resolve));
+        }
+        root.userData.texturesUploaded = true;
+    }
+
+    // Waits until the overlay has faded in
+    async waitForOverlay() {
+        await this.waitForNextFrame();
+        await new Promise(resolve => setTimeout(resolve, 280));
     }
 
     // Wait for the next animation frame
@@ -2868,7 +3115,8 @@ class ModelLoader {
         }
 
         // Render scene
-        if (this.renderer && this.scene && this.camera) {
+        const switching = this.isSwitchingEnvironment || this.isSwitchingQuality;
+        if (!switching && this.renderer && this.scene && this.camera) {
             this.renderer.render(this.scene, this.camera);
         }
 
