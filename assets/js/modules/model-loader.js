@@ -414,6 +414,19 @@ class ModelLoader {
         this.envMapTarget = null;
         this.hdriCache = new Map();
         this.lookAtCamera = false;
+
+        // Screenshots are always 16:9
+        this.screenshot = { resolution: 'hd', background: true };
+        this.screenshotSizes = {
+            hd: { width: 1920, height: 1080, tiles: 1 },
+            '4k': { width: 3840, height: 2160, tiles: 2 },
+            '8k': { width: 7680, height: 4320, tiles: 4 }
+        };
+        this.isCapturing = false;
+
+        // Logo stamped on every screenshot
+        this.watermark = { url: 'https://cdn5.heatlabs.net/logo/logo.webp', size: 0.09, margin: 0.04 };
+        this.watermarkPromise = null;
         this.defaultBackground = null;
         this.baseLightIntensity = null;
 
@@ -1513,8 +1526,20 @@ class ModelLoader {
         }
 
         wrap.innerHTML = `
+            <div class="mv-shot-bar" role="group" aria-label="Screenshot">
+                <button type="button" class="mv-shot-res is-active" data-res="hd" data-mv-tip="1920 × 1080" aria-pressed="true">HD</button>
+                <button type="button" class="mv-shot-res" data-res="4k" data-mv-tip="3840 × 2160" aria-pressed="false">4K</button>
+                <button type="button" class="mv-shot-res" data-res="8k" data-mv-tip="7680 × 4320" aria-pressed="false">8K</button>
+                <span class="mv-shot-sep"></span>
+                <button type="button" class="mv-shot-btn mv-shot-bg is-active" data-mv-tip="Background on" aria-label="Background" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 5h18v14H3zM3 17l6-6 5 5 3-3 4 4"/></svg>
+                </button>
+                <button type="button" class="mv-shot-btn mv-shot-take" data-mv-tip="Take screenshot" aria-label="Take screenshot">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                </button>
+            </div>
             <div class="mv-dial-row">
-                <div class="mv-dial" title="Drag the ring to turn the turret. Double-click to reset.">
+                <div class="mv-dial" data-mv-tip="Drag the ring to turn the turret. Double-click to reset." aria-label="Drag the ring to turn the turret. Double-click to reset.">
                     <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
                         <circle class="mv-dial-ring" cx="60" cy="60" r="45.5"/>
                         <circle class="mv-dial-ring-hl" cx="60" cy="60" r="45.5"/>
@@ -1560,6 +1585,8 @@ class ModelLoader {
         const resetBtn = wrap.querySelector('.mv-reset-btn');
         resetBtn.addEventListener('click', () => this.resetView());
         this.resetBtn = resetBtn;
+
+        this.setupScreenshotBar(wrap);
 
         this.lookBtn = wrap.querySelector('.mv-look-btn');
         this.lookBtn.addEventListener('click', () => this.setLookAtCamera(!this.lookAtCamera));
@@ -1712,6 +1739,199 @@ class ModelLoader {
         track.addEventListener('pointerup', endGauge);
         track.addEventListener('pointercancel', endGauge);
         track.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+
+    // Screenshot bar above the dial
+    setupScreenshotBar(wrap) {
+        const resButtons = wrap.querySelectorAll('.mv-shot-res');
+        resButtons.forEach((btn) => {
+            btn.addEventListener('click', () => {
+                this.screenshot.resolution = btn.dataset.res;
+                resButtons.forEach((b) => {
+                    b.classList.toggle('is-active', b === btn);
+                    b.setAttribute('aria-pressed', String(b === btn));
+                });
+            });
+        });
+
+        const bg = wrap.querySelector('.mv-shot-bg');
+        bg.addEventListener('click', () => {
+            const on = !this.screenshot.background;
+            this.screenshot.background = on;
+            bg.classList.toggle('is-active', on);
+            bg.setAttribute('aria-pressed', String(on));
+            bg.dataset.mvTip = on ? 'Background on' : 'Background off';
+        });
+
+        const take = wrap.querySelector('.mv-shot-take');
+        take.addEventListener('click', () => this.takeScreenshot(take));
+    }
+
+    async takeScreenshot(button) {
+        const busy = this.isCapturing || this.isSwitchingEnvironment || this.isSwitchingQuality;
+        if (busy || !this.model) return;
+
+        const { resolution, background } = this.screenshot;
+        const { width, height, tiles } = this.screenshotSizes[resolution];
+        this.isCapturing = true;
+        button.disabled = true;
+        button.classList.add('is-busy');
+
+        try {
+            // Let the spinner show before the page gets busy
+            await this.waitForNextFrame();
+            if (this.isSwitchingEnvironment || this.isSwitchingQuality) return;
+
+            // Screenshots are never saved without the logo
+            const logo = await this.loadWatermark();
+            if (this.isSwitchingEnvironment || this.isSwitchingQuality) return;
+
+            const image = this.renderScreenshot(width, height, tiles, background);
+            this.drawWatermark(image, logo);
+            const blob = await new Promise(resolve => image.toBlob(resolve, 'image/png'));
+            image.width = image.height = 0; // free the memory
+            if (!blob) throw new Error('The browser could not create an image this large');
+
+            const name = (this.modelPath || 'tank').split('/').pop().replace(/(_[sh]d)?\.glb.*$/i, '');
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `${name}_${resolution}${background ? '' : '_transparent'}.png`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+        } catch (error) {
+            console.error('Screenshot failed:', error);
+            this.showQualityLoadingError(error.message === 'logo'
+                ? 'Screenshot failed, the logo could not be loaded'
+                : 'Screenshot failed, try a lower resolution');
+        } finally {
+            this.isCapturing = false;
+            button.disabled = false;
+            button.classList.remove('is-busy');
+        }
+    }
+
+    // Loads the logo once and finds its visible area, ignoring transparent padding
+    loadWatermark() {
+        this.watermarkPromise ??= new Promise((resolve, reject) => {
+            const img = new Image();
+            img.crossOrigin = 'anonymous'; // otherwise the screenshot can't be saved
+            img.onload = () => resolve({ img, ...this.getVisibleArea(img) });
+            img.onerror = () => {
+                this.watermarkPromise = null; // try again next time
+                reject(new Error('logo'));
+            };
+            img.src = this.watermark.url;
+        });
+        return this.watermarkPromise;
+    }
+
+    getVisibleArea(img) {
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        const data = ctx.getImageData(0, 0, w, h).data;
+
+        let left = w, top = h, right = -1, bottom = -1;
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                if (data[(y * w + x) * 4 + 3] < 8) continue;
+                left = Math.min(left, x);
+                right = Math.max(right, x);
+                top = Math.min(top, y);
+                bottom = Math.max(bottom, y);
+            }
+        }
+        if (right < 0) return { x: 0, y: 0, width: w, height: h };
+        return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
+    }
+
+    // Bottom right corner, same gap to both edges, same relative size at every resolution
+    drawWatermark(canvas, logo) {
+        const size = Math.round(canvas.height * this.watermark.size);
+        const margin = Math.round(canvas.height * this.watermark.margin);
+        const x = canvas.width - margin - size;
+        const y = canvas.height - margin - size;
+
+        const ctx = canvas.getContext('2d');
+        ctx.save();
+        ctx.imageSmoothingQuality = 'high';
+        // The logo is round, so this also drops any corners baked into the file
+        ctx.beginPath();
+        ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(logo.img, logo.x, logo.y, logo.width, logo.height, x, y, size, size);
+        ctx.restore();
+    }
+
+    // Renders the view at any size, in tiles, into a 2D canvas
+    renderScreenshot(width, height, tiles, withBackground) {
+        const renderer = this.renderer;
+        const camera = this.camera;
+
+        const output = document.createElement('canvas');
+        output.width = width;
+        output.height = height;
+        const ctx = output.getContext('2d');
+        if (!ctx) throw new Error('Canvas too large for this device');
+
+        const old = {
+            size: renderer.getSize(new THREE.Vector2()),
+            pixelRatio: renderer.getPixelRatio(),
+            clearColor: renderer.getClearColor(new THREE.Color()),
+            clearAlpha: renderer.getClearAlpha(),
+            aspect: camera.aspect,
+            fov: camera.fov,
+            background: this.scene.background
+        };
+
+        // Dev helpers never belong in a screenshot
+        const hidden = [...(this.dev?.helpers || [])];
+        if (!withBackground) hidden.push(this.floor, this.shadowGround, this.activeEnvironmentScene);
+        const wasVisible = hidden.map((o) => o?.visible);
+
+        try {
+            hidden.forEach((o) => { if (o) o.visible = false; });
+            if (!withBackground) {
+                this.scene.background = null;
+                renderer.setClearColor(0x000000, 0);
+            }
+
+            // On screens wider than 16:9, widen the view so the sides aren't cut off
+            const widen = Math.max(1, old.aspect / (width / height));
+            camera.fov = 2 * THREE.MathUtils.radToDeg(Math.atan(Math.tan(THREE.MathUtils.degToRad(old.fov) / 2) * widen));
+            camera.aspect = width / height;
+
+            const tileW = width / tiles;
+            const tileH = height / tiles;
+            renderer.setPixelRatio(1);
+            renderer.setSize(tileW, tileH, false);
+
+            for (let y = 0; y < tiles; y++) {
+                for (let x = 0; x < tiles; x++) {
+                    camera.setViewOffset(width, height, x * tileW, y * tileH, tileW, tileH);
+                    renderer.render(this.scene, camera);
+                    ctx.drawImage(renderer.domElement, x * tileW, y * tileH);
+                }
+            }
+        } finally {
+            camera.clearViewOffset();
+            camera.aspect = old.aspect;
+            camera.fov = old.fov;
+            camera.updateProjectionMatrix();
+            this.scene.background = old.background;
+            renderer.setClearColor(old.clearColor, old.clearAlpha);
+            hidden.forEach((o, i) => { if (o) o.visible = wasVisible[i]; });
+            renderer.setPixelRatio(old.pixelRatio);
+            renderer.setSize(old.size.x, old.size.y, false);
+            renderer.render(this.scene, camera);
+        }
+        return output;
     }
 
     // Shows or hides the dial depending on what the current model offers
