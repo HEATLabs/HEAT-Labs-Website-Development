@@ -65,15 +65,15 @@ class ModelLoader {
                 available: () => true
             },
             {
-                id: 'hangar',
-                name: 'Hangar',
-                tip: 'HEAT Labs hangar environment',
-                unavailableTip: 'Hangar environment is not available yet.',
+                id: 'exhibition',
+                name: 'Exhibition',
+                tip: 'HEAT Labs exhibition environment',
+                unavailableTip: 'Exhibition environment is not available.',
                 available: () => true
             },
             {
                 id: 'greenscreen',
-                name: 'Greenscreen',
+                name: 'Green Screen',
                 tip: 'Solid green backdrop for cutouts',
                 unavailableTip: 'Greenscreen environment is not available.',
                 available: () => true
@@ -135,7 +135,7 @@ class ModelLoader {
                     }
                 }
             },
-            hangar: {
+            exhibition: {
                 lighting: {
                     toneMapping: 'aces',      // aces, linear, reinhard, cineon, none
                     exposure: 1,
