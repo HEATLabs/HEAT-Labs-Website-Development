@@ -72,13 +72,6 @@ class ModelLoader {
                 available: () => true
             },
             {
-                id: 'greenscreen',
-                name: 'Green Screen',
-                tip: 'Solid green backdrop for cutouts',
-                unavailableTip: 'Greenscreen environment is not available.',
-                available: () => true
-            },
-            {
                 id: 'lightweight',
                 name: 'Lightweight',
                 tip: 'Flat even lighting, no shadows',
@@ -179,41 +172,6 @@ class ModelLoader {
                     scale: null,          // set a number to size the hangar by hand
                     rotationY: 0,         // degrees
                     offset: [0, 0, 0]     // nudge after auto placement (x, y, z)
-                }
-            },
-            greenscreen: {
-                allowUnderside: true,         // camera may go below the floor line
-                background: 0x00b140,         // chroma key green
-                showFloor: false,
-                fog: false,                   // fog would darken the tank against the green
-                lighting: {
-                    toneMapping: 'aces',      // aces, linear, reinhard, cineon, none
-                    exposure: 1,
-                    // Image based lighting. url: "" turns it off
-                    hdri: {
-                        url: "https://cdn4.heatlabs.net/environments/HDRI/snow_field_2_puresky_1k.exr",
-                        intensity: 0.6,       // on the tank
-                        floorIntensity: 0.6,  // on the floor
-                        rotation: 20,         // degrees
-                        showBackground: false,
-                        backgroundBlurriness: 0.4
-                    },
-                    // Multipliers for the lights below while the HDRI is active (0 = off)
-                    lightScale: { ambient: 0.25, key: 0.8, fill: 0.0 },
-                    ambient: { color: 0x404040, intensity: 0.6 * Math.PI },
-                    // Key light (main floodlight)
-                    key: {
-                        color: 0xffffff, intensity: 1 * Math.PI,
-                        position: [0, 14, 0], target: [0, 0, 0], castShadow: false,
-                        shadow: { mapSize: 2048, near: 1, far: 30, size: 6, bias: -0.0004, normalBias: 0.02, radius: 4 }
-                    },
-                    // Fill light
-                    fill: {
-                        color: 0xffffff, intensity: 0.3 * Math.PI,
-                        position: [0, 14, 0], target: [0, 0, 0], castShadow: false,
-                        shadow: { mapSize: 2048, near: 1, far: 30, size: 6, bias: -0.0004, normalBias: 0.02, radius: 4 }
-                    },
-                    shadowOpacity: 0.45        // tank shadow on the ground
                 }
             },
             lightweight: {
