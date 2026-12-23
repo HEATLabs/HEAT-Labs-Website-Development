@@ -69,7 +69,7 @@ class ModelLoader {
                 name: 'Hangar',
                 tip: 'HEAT Labs hangar environment',
                 unavailableTip: 'Hangar environment is not available yet.',
-                available: () => false
+                available: () => true
             }
         ];
         this.environmentPresets = {
@@ -95,28 +95,21 @@ class ModelLoader {
                 }
             },
             hangar: {
-                // PLACEHOLDER
                 hdriUrl: "https://cdn4.heatlabs.net/environments/HDRI/rogland_moonlit_night_1k.exr",
                 hdriIntensity: 0.6,
                 hdriFloorIntensity: 0.6,
                 hdriShowBackground: false,
-                floor: {
-                    mode: 'pbr',
-                    pbr: {
-                        map: "https://cdn4.heatlabs.net/environments/default/floor.png",
-                        normalMap: "https://cdn4.heatlabs.net/environments/default/floor_normal.png",
-                        roughnessMap: "https://cdn4.heatlabs.net/environments/default/floor_roughness.png",
-                        metalnessMap: "https://cdn4.heatlabs.net/environments/default/floor_metallic.png",
-                        aoMap: "https://cdn4.heatlabs.net/environments/default/floor_ao.png",
-                        displacementMap: "https://cdn4.heatlabs.net/environments/default/floor_displacement.png",
-                        repeat: [8, 8],
-                        color: 0xffffff,
-                        roughness: 0.95,
-                        metalness: 0.0
-                    }
+                scene: {
+                    url: "https://cdn4.heatlabs.net/environments/hangar/hangar.glb",
+                    fitSize: 40,          // longest horizontal side in viewer units, used when scale is null
+                    scale: null,          // set a number to size the hangar by hand
+                    rotationY: 0,         // degrees
+                    offset: [0, 0, 0]     // nudge after auto placement (x, y, z)
                 }
             }
         };
+        this.environmentScenes = {};
+        this.activeEnvironmentScene = null;
 
         // Top right bar
         this.topbar = null;
@@ -185,7 +178,10 @@ class ModelLoader {
             turretExclude: /gun|barrel|cannon|mantlet|coax|machine|smoke|(^|[^a-z])mg([^a-z]|$)/i,
             gunPattern: /gun|cannon|barrel/i,
             gunExclude: /machine|coax|smoke|launcher|loader|commander|sight|hatch|cloth|canvas|cover|tarp|(^|[^a-z])mg([^a-z]|$)/i,
+
+            // A name that is only the gun itself, e.g. "gun", "base_gun_", "main_cannon", "gun_barrel"
             gunPrimary: /^((base|main)[\s_.-]*)?((gun|cannon|barrel)[\s_.-]*)+\d*$/i,
+            // Parts that sit on or around a gun. Only picked when nothing better exists
             gunAccessory: /armou?r|custom|mantlet|mount|shield|camo|decal/i,
 
             // Gun elevation limits in degrees
@@ -1141,7 +1137,9 @@ class ModelLoader {
         const dropdown = this.environmentDropdown;
         if (!dropdown) return;
 
-        const busy = this.isSwitchingEnvironment;
+        const busy = this.isSwitchingEnvironment || this.isSwitchingQuality;
+        this.environmentTrigger.disabled = busy;
+        if (busy) this.toggleEnvironmentMenu(false);
         dropdown.classList.toggle('is-busy', busy);
 
         const current = this.environmentOptions.find((opt) => opt.id === this.currentEnvironment);
@@ -1164,15 +1162,29 @@ class ModelLoader {
     async setEnvironment(environmentId) {
         // No-op if already active (prevents refreshing the current view)
         if (environmentId === this.currentEnvironment) return;
-        if (this.isSwitchingEnvironment) return;
+        if (this.isSwitchingEnvironment || this.isSwitchingQuality) return;
 
         const option = this.environmentOptions.find((opt) => opt.id === environmentId);
         if (!option || !option.available()) return;
 
+        const preset = this.environmentPresets[environmentId];
         this.isSwitchingEnvironment = true;
         this.updateEnvironmentButton();
+        this.updateQualityButton();
 
         try {
+            this.showQualityLoadingState(option.name, '');
+
+            // Load the 3D scene first, so a failed download leaves the current environment as it was
+            let nextScene = null;
+            if (preset.scene) {
+                if (!this.environmentScenes[environmentId]) {
+                    const glb = await this.loadGLB(preset.scene.url, (xhr) => this.updateQualityProgress(xhr));
+                    this.environmentScenes[environmentId] = this.prepareEnvironmentScene(glb.scene, preset.scene);
+                }
+                nextScene = this.environmentScenes[environmentId];
+            }
+
             this.currentEnvironment = environmentId;
 
             // Push the preset's HDRI + floor settings onto the live configs
@@ -1182,8 +1194,10 @@ class ModelLoader {
             this.hdriPromise = this.setupHDRI();
             await this.hdriPromise;
 
-            // Rebuild the floor with the new textures/config
-            await this.setupGrid();
+            // Rebuild the studio floor only for presets that define one
+            if (preset.floor) await this.setupGrid();
+
+            this.showEnvironmentScene(nextScene);
 
             // Re-apply intensity to the model (if any) and floor
             this.applyEnvIntensity();
@@ -1191,12 +1205,61 @@ class ModelLoader {
             if (this.renderer && this.scene && this.camera) {
                 this.renderer.render(this.scene, this.camera);
             }
+            await this.waitForNextFrame();
+            this.hideQualityLoadingState();
         } catch (error) {
             console.error('Error switching environment:', environmentId, error);
+            this.showQualityLoadingError(`Failed to load ${option.name}`);
         } finally {
             this.isSwitchingEnvironment = false;
             this.updateEnvironmentButton();
+            this.updateQualityButton();
         }
+    }
+
+    // Sizes and places an environment GLB so its floor is at y = 0, under the tank
+    prepareEnvironmentScene(root, cfg) {
+        const group = new THREE.Group();
+        group.name = 'environment-scene';
+        group.add(root);
+        group.rotation.y = THREE.MathUtils.degToRad(cfg.rotationY || 0);
+        group.updateMatrixWorld(true);
+
+        const size = new THREE.Box3().setFromObject(group).getSize(new THREE.Vector3());
+        group.scale.setScalar(cfg.scale || cfg.fitSize / (Math.max(size.x, size.z) || 1));
+        group.updateMatrixWorld(true);
+
+        const box = new THREE.Box3().setFromObject(group);
+        const center = box.getCenter(new THREE.Vector3());
+        group.position.set(-center.x, -box.min.y, -center.z);
+        group.updateMatrixWorld(true);
+
+        // look for the floor under the tank
+        const height = box.max.y - box.min.y;
+        const ray = new THREE.Raycaster(new THREE.Vector3(0, height * 0.25, 0), new THREE.Vector3(0, -1, 0));
+        const hit = ray.intersectObject(group, true)[0];
+        if (hit) group.position.y -= hit.point.y;
+
+        const [x, y, z] = cfg.offset || [0, 0, 0];
+        group.position.add(new THREE.Vector3(x, y, z));
+
+        root.traverse((o) => {
+            if (!o.isMesh) return;
+            // A shadow casting roof would leave the tank in the dark
+            o.castShadow = false;
+            o.receiveShadow = false; // tank shadow is drawn by shadowGround
+            this.getMaterials(o).forEach((m) => { m.fog = false; });
+        });
+        return group;
+    }
+
+    // Swaps the 3D environment
+    showEnvironmentScene(next) {
+        if (this.activeEnvironmentScene) this.scene.remove(this.activeEnvironmentScene);
+        this.activeEnvironmentScene = next;
+        if (next) this.scene.add(next);
+        if (this.floor) this.floor.visible = !next;
+        if (this.shadowGround) this.shadowGround.position.y = next ? 0.005 : 0;
     }
 
     // Turret and gun dial (bottom left)
@@ -1458,7 +1521,7 @@ class ModelLoader {
         return false;
     }
 
-    // Finds a node by exact name first, then by pattern. The highest rank wins,
+    // Finds a node by exact name first, then by pattern. The highest rank wins
     findRigNode(model, { names = [], pattern, exclude = null, prefer = null, rank = () => 0 }) {
         for (const n of names) {
             const found = model.getObjectByName(n);
@@ -1737,7 +1800,7 @@ class ModelLoader {
         if (!dropdown) return;
 
         const ready = !!this.model;
-        const busy = this.isSwitchingQuality;
+        const busy = this.isSwitchingQuality || this.isSwitchingEnvironment;
 
         dropdown.classList.toggle('is-busy', busy);
         this.qualityTrigger.disabled = !ready || busy;
@@ -1767,7 +1830,8 @@ class ModelLoader {
     }
 
     async setQuality(quality) {
-        if (this.isSwitchingQuality || quality === this.currentQuality || !this.model) return;
+        if (this.isSwitchingQuality || this.isSwitchingEnvironment) return;
+        if (quality === this.currentQuality || !this.model) return;
 
         const option = this.qualityOptions.find((opt) => opt.id === quality);
         if (!option || !option.available()) return;
@@ -1778,6 +1842,7 @@ class ModelLoader {
 
         this.isSwitchingQuality = true;
         this.updateQualityButton();
+        this.updateEnvironmentButton();
 
         try {
             // Only download the model the first time it is requested
@@ -1823,11 +1888,12 @@ class ModelLoader {
         } finally {
             this.isSwitchingQuality = false;
             this.updateQualityButton();
+            this.updateEnvironmentButton();
         }
     }
 
     // Quality switch overlay
-    showQualityLoadingState(label) {
+    showQualityLoadingState(label, noun = 'Model') {
         this.hideQualityLoadingState(true);
 
         const el = document.createElement('div');
@@ -1840,14 +1906,14 @@ class ModelLoader {
         ].join(';');
         el.innerHTML = `
             <div class="model-loading-spinner"></div>
-            <p class="model-quality-loading-text">Loading ${label} Model...</p>
+            <p class="model-quality-loading-text">Loading ${label} ${noun}...</p>
             <div style="width:180px;height:4px;border-radius:2px;background:rgba(255,255,255,0.2);overflow:hidden;margin-top:6px;">
                 <div class="model-quality-loading-bar" style="width:0%;height:100%;background:var(--accent-color, #fff);transition:width 0.2s ease;"></div>
             </div>
         `;
         this.container.appendChild(el);
         this.qualityLoadingElement = el;
-        this.qualityLoadingLabel = label;
+        this.qualityLoadingLabel = `${label} ${noun}`.trim();
 
         requestAnimationFrame(() => { el.style.opacity = '1'; });
     }
@@ -1862,11 +1928,11 @@ class ModelLoader {
         if (xhr.lengthComputable && xhr.total > 0) {
             const pct = Math.min(100, Math.round((xhr.loaded / xhr.total) * 100));
             if (bar) bar.style.width = pct + '%';
-            if (text) text.textContent = `Loading ${label} Model... ${pct}%`;
+            if (text) text.textContent = `Loading ${label}... ${pct}%`;
         } else if (xhr.loaded) {
             // Server didn't send a size
             if (bar) bar.style.width = '100%';
-            if (text) text.textContent = `Loading ${label} Model... ${(xhr.loaded / 1048576).toFixed(1)} MB`;
+            if (text) text.textContent = `Loading ${label}... ${(xhr.loaded / 1048576).toFixed(1)} MB`;
         }
     }
 
