@@ -237,16 +237,24 @@ class ModelLoader {
             wheelSpeed: 0.01,    // units moved per wheel pixel
             smoothing: 12,       // higher = snappier acceleration / braking
             maxDistance: 40,     // how far from the model the camera may fly
-            maxPitchDeg: 89,
+            maxPitchDeg: 90,     // max camera pitch angle (up / down)
+            defaultFov: 45,      // X goes back to this
+            minFov: 10,          // most zoomed in
+            maxFov: 90,          // most zoomed out
+            zoomSpeed: 35,       // degrees of FOV per second
             keys: {
-                forward:   ['KeyW'],
-                back:      ['KeyS'],
-                left:      ['KeyA'],
-                right:     ['KeyD'],
-                up:        ['KeyR'],
-                down:      ['KeyF'],
-                rollLeft:  ['KeyQ'],
-                rollRight: ['KeyE']
+                forward:     ['KeyW'],
+                back:        ['KeyS'],
+                left:        ['KeyA'],
+                right:       ['KeyD'],
+                up:          ['KeyR'],
+                down:        ['KeyV'],
+                heightReset: ['KeyF'],
+                zoomIn:      ['KeyZ'],
+                zoomOut:     ['KeyC'],
+                zoomReset:   ['KeyX'],
+                rollLeft:    ['KeyQ'],
+                rollRight:   ['KeyE']
             }
         };
         this.freeCam = {
@@ -261,6 +269,8 @@ class ModelLoader {
             offset: new THREE.Vector3(),
             euler: new THREE.Euler(0, 0, 0, 'YXZ'),
             keys: new Set(),
+            fovTarget: 45,
+            heightTarget: null,
             dragging: false,
             pointerId: null,
             lastX: 0,
@@ -1516,9 +1526,9 @@ class ModelLoader {
 
         wrap.innerHTML = `
             <div class="mv-shot-bar" role="group" aria-label="Screenshot">
-                <button type="button" class="mv-shot-res is-active" data-res="hd" data-mv-tip="1920 × 1080" aria-pressed="true">HD</button>
-                <button type="button" class="mv-shot-res" data-res="4k" data-mv-tip="3840 × 2160" aria-pressed="false">4K</button>
-                <button type="button" class="mv-shot-res" data-res="8k" data-mv-tip="7680 × 4320" aria-pressed="false">8K</button>
+                <button type="button" class="mv-shot-res is-active" data-res="hd" aria-pressed="true">HD</button>
+                <button type="button" class="mv-shot-res" data-res="4k" aria-pressed="false">4K</button>
+                <button type="button" class="mv-shot-res" data-res="8k" aria-pressed="false">8K</button>
                 <span class="mv-shot-sep"></span>
                 <button type="button" class="mv-shot-btn mv-shot-bg is-active" data-mv-tip="Background on" aria-label="Background" aria-pressed="true">
                     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M3 5h18v14H3zM3 17l6-6 5 5 3-3 4 4"/></svg>
@@ -2711,6 +2721,8 @@ class ModelLoader {
 
     // Smoothly resets the camera, model rotation and turret/gun pose
     resetView() {
+        this.freeCam.fovTarget = this.freeCamConfig.defaultFov;
+        this.freeCam.heightTarget = null;
         if (this.cameraMode === 'free') {
             // Free cam: just fly smoothly back to the default pose
             this.startFreeCamReset();
@@ -2912,6 +2924,10 @@ class ModelLoader {
 
             if (!fc.keys.has(e.code)) this.cancelFreeCamAnimation();
             fc.keys.add(e.code);
+
+            const { zoomReset, heightReset } = this.freeCamConfig.keys;
+            if (zoomReset.includes(e.code)) fc.fovTarget = this.freeCamConfig.defaultFov;
+            if (heightReset.includes(e.code)) this.resetFreeCamHeight();
         });
         window.addEventListener('keyup', (e) => {
             fc.keys.delete(e.code);
@@ -3075,7 +3091,38 @@ class ModelLoader {
         }
     }
 
+    // Eases the height back to where the default view has it
+    resetFreeCamHeight() {
+        if (!this.initialCameraPosition || !this.initialTarget) return;
+        this.freeCam.heightTarget = this.clampToOrbitRange(this.initialCameraPosition, this.initialTarget).y;
+    }
+
+    // Zoom only on free cam
+    updateZoom(dt) {
+        const fc = this.freeCam;
+        const cfg = this.freeCamConfig;
+        if (!this.camera) return;
+
+        if (this.cameraMode !== 'free') {
+            fc.fovTarget = cfg.defaultFov;
+            fc.heightTarget = null;
+        } else {
+            const held = (codes) => codes.some((c) => fc.keys.has(c));
+            const dir = (held(cfg.keys.zoomOut) ? 1 : 0) - (held(cfg.keys.zoomIn) ? 1 : 0);
+            fc.fovTarget = THREE.MathUtils.clamp(fc.fovTarget + dir * cfg.zoomSpeed * dt, cfg.minFov, cfg.maxFov);
+        }
+
+        const diff = fc.fovTarget - this.camera.fov;
+        if (diff === 0) return;
+        this.camera.fov = Math.abs(diff) < 0.01
+            ? fc.fovTarget
+            : this.camera.fov + diff * (1 - Math.exp(-cfg.smoothing * dt));
+        this.camera.updateProjectionMatrix();
+    }
+
     updateFreeCam(delta) {
+        this.updateZoom(Math.min(delta, 0.1));
+
         // A reset animation owns the camera until it finishes or the user takes over
         if (this.cameraMode !== 'free' || !this.camera || this.cameraAnim) return;
 
@@ -3116,6 +3163,14 @@ class ModelLoader {
         if (desired.lengthSq() === 0 && fc.velocity.lengthSq() < 1e-6) fc.velocity.set(0, 0, 0);
 
         this.camera.position.addScaledVector(fc.velocity, dt);
+
+        // Height reset
+        if (vert !== 0) fc.heightTarget = null;
+        if (fc.heightTarget !== null) {
+            const diff = fc.heightTarget - this.camera.position.y;
+            this.camera.position.y += diff * (1 - Math.exp(-cfg.smoothing * 0.5 * dt));
+            if (Math.abs(diff) < 0.001) fc.heightTarget = null;
+        }
         this.constrainFreeCamPosition();
     }
 
@@ -3134,7 +3189,7 @@ class ModelLoader {
     }
 
     showFreeCamHint() {
-        this.showFreeCamToast('Free Cam: WASD move, R / F up / down, Q / E roll, 1-9 speed, hold mouse to look', 5000);
+        this.showFreeCamToast('Free Cam: WASD move, R / V up / down, F reset height, Z / C zoom, X reset zoom, Q / E roll, 1-9 speed, hold mouse to look', 5000);
     }
 
     showFreeCamToast(text, duration) {
