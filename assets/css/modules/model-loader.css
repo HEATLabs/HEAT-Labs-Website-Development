@@ -22,10 +22,26 @@
 	left: auto;
 	bottom: 16px;
 	right: 16px;
-	transform: none;
+	transform: scale(var(--mv-scale, 1));
+	transform-origin: bottom right;
 	flex-direction: column;
 	flex-wrap: nowrap;
 	align-items: flex-end;
+}
+
+/* UI scaling */
+.mv-topbar {
+	transform: scale(var(--mv-scale, 1));
+	transform-origin: top right;
+}
+
+.mv-dial-wrap {
+	transform: scale(var(--mv-scale, 1));
+	transform-origin: bottom left;
+}
+
+.mv-dev-panel {
+	transform-origin: top left;
 }
 
 /* Top right bar */
@@ -806,6 +822,7 @@
 	.mv-topbar {
 		right: 12px;
 		gap: 6px;
+		transform: scale(min(var(--mv-scale, 1), 1.2));
 	}
 
 	.mv-btn,
@@ -871,7 +888,7 @@
 	z-index: 8;
 	box-sizing: border-box;
 	width: 260px;
-	max-height: calc(100% - 315px);
+	max-height: calc(100% - 315px * var(--mv-scale, 1));
 	min-height: 140px;
 	overflow: auto;
 	padding: 10px;
@@ -927,6 +944,6 @@
 		top: 112px;
 		left: 12px;
 		width: 200px;
-		max-height: calc(100% - 340px);
+		max-height: calc(100% - 340px * var(--mv-scale, 1));
 	}
 }

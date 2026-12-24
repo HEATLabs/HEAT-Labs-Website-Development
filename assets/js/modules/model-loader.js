@@ -382,6 +382,10 @@ class ModelLoader {
         };
         this.isCapturing = false;
 
+        // Sizes for x1, x2 and x3
+        this.uiScales = [1, 1.2, 1.4];
+        this.uiScaleIndex = 0;
+
         // Logo stamped on every screenshot
         this.watermark = { url: 'https://cdn5.heatlabs.net/logo/logo.webp', size: 0.09, margin: 0.04 };
         this.watermarkPromise = null;
@@ -1128,6 +1132,16 @@ class ModelLoader {
         controlsContainer.appendChild(cameraModeBtn);
         this.cameraModeBtn = cameraModeBtn;
 
+        // UI size button, cycles x1, x2, x3
+        const scaleBtn = document.createElement('button');
+        scaleBtn.type = 'button';
+        scaleBtn.className = 'mv-btn mv-scale-btn';
+        scaleBtn.addEventListener('click', () => {
+            this.setUIScale((this.uiScaleIndex + 1) % this.uiScales.length);
+        });
+        controlsContainer.appendChild(scaleBtn);
+        this.scaleBtn = scaleBtn;
+
         // Fullscreen button
         const fullscreenBtn = document.createElement('button');
         fullscreenBtn.type = 'button';
@@ -1158,6 +1172,23 @@ class ModelLoader {
         this.updateQualityButton();
         this.updateEnvironmentButton();
         this.updateCameraModeButton();
+
+        let saved = 0;
+        try { saved = Number(localStorage.getItem('mv-ui-scale')) || 0; } catch (err) { /* storage blocked */ }
+        this.setUIScale(saved);
+    }
+
+    // Scales the on screen controls
+    setUIScale(index) {
+        this.uiScaleIndex = this.uiScales[index] ? index : 0;
+        this.container.style.setProperty('--mv-scale', this.uiScales[this.uiScaleIndex]);
+
+        const label = `x${this.uiScaleIndex + 1}`;
+        this.scaleBtn.textContent = label;
+        this.scaleBtn.dataset.mvTip = `UI size: ${label}. Click to change`;
+        this.scaleBtn.setAttribute('aria-label', `UI size ${label}`);
+
+        try { localStorage.setItem('mv-ui-scale', this.uiScaleIndex); } catch (err) { /* storage blocked */ }
     }
 
     // Fade the controls in
