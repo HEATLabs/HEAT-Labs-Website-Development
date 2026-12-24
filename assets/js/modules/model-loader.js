@@ -238,21 +238,20 @@ class ModelLoader {
             smoothing: 12,       // higher = snappier acceleration / braking
             maxDistance: 40,     // how far from the model the camera may fly
             maxPitchDeg: 90,     // max camera pitch angle (up / down)
-            defaultFov: 45,      // X goes back to this
+            defaultFov: 45,      // double tapping Z or X goes back to this
             minFov: 10,          // most zoomed in
             maxFov: 90,          // most zoomed out
             zoomSpeed: 35,       // degrees of FOV per second
+            doubleTapMs: 300,    // max length of a double tap
             keys: {
                 forward:     ['KeyW'],
                 back:        ['KeyS'],
                 left:        ['KeyA'],
                 right:       ['KeyD'],
                 up:          ['KeyR'],
-                down:        ['KeyV'],
-                heightReset: ['KeyF'],
+                down:        ['KeyF'],
                 zoomIn:      ['KeyZ'],
-                zoomOut:     ['KeyC'],
-                zoomReset:   ['KeyX'],
+                zoomOut:     ['KeyX'],
                 rollLeft:    ['KeyQ'],
                 rollRight:   ['KeyE']
             }
@@ -271,12 +270,17 @@ class ModelLoader {
             keys: new Set(),
             fovTarget: 45,
             heightTarget: null,
+            rollReset: false,
+            pressedAt: new Map(),
+            lastTap: null,
+            ignoredKeys: new Set(),
             dragging: false,
             pointerId: null,
             lastX: 0,
             lastY: 0,
             hovering: false,
             hintEl: null,
+            helpEl: null,
             hintTimer: null
         };
         this.freeCamCodes = new Set();
@@ -2922,22 +2926,63 @@ class ModelLoader {
                 return;
             }
 
-            if (!fc.keys.has(e.code)) this.cancelFreeCamAnimation();
-            fc.keys.add(e.code);
-
-            const { zoomReset, heightReset } = this.freeCamConfig.keys;
-            if (zoomReset.includes(e.code)) fc.fovTarget = this.freeCamConfig.defaultFov;
-            if (heightReset.includes(e.code)) this.resetFreeCamHeight();
+            this.pressFreeCamKey(e.code, e.timeStamp);
         });
-        window.addEventListener('keyup', (e) => {
-            fc.keys.delete(e.code);
-        });
-        window.addEventListener('blur', () => fc.keys.clear());
-        document.addEventListener('visibilitychange', () => fc.keys.clear());
+        window.addEventListener('keyup', (e) => this.releaseFreeCamKey(e.code, e.timeStamp));
+        const releaseAll = () => {
+            fc.keys.clear();
+            fc.pressedAt.clear();
+            fc.ignoredKeys.clear();
+            fc.lastTap = null;
+        };
+        window.addEventListener('blur', releaseAll);
+        document.addEventListener('visibilitychange', releaseAll);
 
         // Keyboard Lock
         document.addEventListener('fullscreenchange', () => this.updateKeyboardLock());
         document.addEventListener('webkitfullscreenchange', () => this.updateKeyboardLock());
+    }
+
+    pressFreeCamKey(code, time) {
+        const fc = this.freeCam;
+        // Key repeat of a key that is already down
+        if (fc.ignoredKeys.has(code) || fc.keys.has(code)) return;
+
+        this.cancelFreeCamAnimation();
+        const tap = fc.lastTap;
+        fc.lastTap = null;
+
+        if (tap && tap.code === code && time - tap.time <= this.freeCamConfig.doubleTapMs
+            && this.resetFreeCamAxis(code)) {
+            fc.ignoredKeys.add(code); // so holding it doesn't undo the reset
+            return;
+        }
+        fc.pressedAt.set(code, time);
+        fc.keys.add(code);
+    }
+
+    releaseFreeCamKey(code, time) {
+        const fc = this.freeCam;
+        const downAt = fc.pressedAt.get(code);
+        if (downAt !== undefined && time - downAt <= this.freeCamConfig.doubleTapMs) {
+            fc.lastTap = { code, time };
+        }
+        fc.pressedAt.delete(code);
+        fc.ignoredKeys.delete(code);
+        fc.keys.delete(code);
+    }
+
+    // Double tap reset for whatever the key controls
+    resetFreeCamAxis(code) {
+        const fc = this.freeCam;
+        const k = this.freeCamConfig.keys;
+        const controls = (a, b) => k[a].includes(code) || k[b].includes(code);
+
+        if (controls('rollLeft', 'rollRight')) fc.rollReset = true;
+        else if (controls('up', 'down')) this.resetFreeCamHeight();
+        else if (controls('zoomIn', 'zoomOut')) fc.fovTarget = this.freeCamConfig.defaultFov;
+        else return false;
+        return true;
     }
 
     isTypingTarget(el) {
@@ -2969,6 +3014,7 @@ class ModelLoader {
         fc.pitch = THREE.MathUtils.clamp(fc.euler.x, -maxPitch, maxPitch);
         fc.yaw = fc.euler.y;
         fc.roll = fc.euler.z;
+        fc.rollReset = false;
         fc.velocity.set(0, 0, 0);
     }
 
@@ -3134,7 +3180,19 @@ class ModelLoader {
         const axis = (pos, neg) => (held(pos) ? 1 : 0) - (held(neg) ? 1 : 0);
 
         // Q / E roll the camera around its view direction
-        fc.roll += axis(cfg.keys.rollLeft, cfg.keys.rollRight) * cfg.rollSpeed * dt;
+        const rollInput = axis(cfg.keys.rollLeft, cfg.keys.rollRight);
+        fc.roll += rollInput * cfg.rollSpeed * dt;
+
+        // Level out after a double tap on Q / E, the short way round
+        if (rollInput !== 0) fc.rollReset = false;
+        if (fc.rollReset) {
+            const roll = Math.atan2(Math.sin(fc.roll), Math.cos(fc.roll));
+            fc.roll = roll * Math.exp(-cfg.smoothing * dt);
+            if (Math.abs(fc.roll) < 0.001) {
+                fc.roll = 0;
+                fc.rollReset = false;
+            }
+        }
 
         // Orientation from mouse look + roll
         fc.euler.set(fc.pitch, fc.yaw, fc.roll, 'YXZ');
@@ -3188,8 +3246,55 @@ class ModelLoader {
         }
     }
 
+    // Free cam controls box
     showFreeCamHint() {
-        this.showFreeCamToast('Free Cam: WASD move, R / V up / down, F reset height, Z / C zoom, X reset zoom, Q / E roll, 1-9 speed, hold mouse to look', 5000);
+        const fc = this.freeCam;
+        let dismissed = false;
+        try { dismissed = localStorage.getItem('mv-freecam-help-hidden') === '1'; } catch (err) { /* storage blocked */ }
+        if (dismissed) return;
+
+        if (!fc.helpEl) {
+            const binds = [
+                [['W', 'A', 'S', 'D'], 'Move'],
+                [['R', 'F'], 'Up / down'],
+                [['Z', 'X'], 'Zoom in / out'],
+                [['Q', 'E'], 'Roll'],
+                [['1 – 9'], 'Movement speed'],
+                [['Hold mouse'], 'Look around'],
+                [['Scroll'], 'Move forward / back']
+            ];
+            const toRows = (list) => list.map(([keys, action]) => `
+                <dt>${keys.map((k) => `<kbd>${k}</kbd>`).join('')}</dt>
+                <dd>${action}</dd>`).join('');
+
+            const el = document.createElement('div');
+            el.className = 'mv-freecam-help';
+            el.setAttribute('role', 'dialog');
+            el.setAttribute('aria-label', 'Free cam controls');
+            el.innerHTML = `
+                <h3>Free Cam controls</h3>
+                <dl>${toRows(binds)}</dl>
+                <p>Double tap a roll, height or zoom key to reset it</p>
+                <label class="mv-freecam-skip">
+                    <input type="checkbox"> Don't show this again
+                </label>
+                <button type="button" class="mv-freecam-ok">OK</button>`;
+            const skip = el.querySelector('.mv-freecam-skip input');
+            // A focused checkbox would swallow the movement keys
+            skip.addEventListener('change', () => skip.blur());
+            el.querySelector('.mv-freecam-ok').addEventListener('click', () => {
+                if (skip.checked) {
+                    try { localStorage.setItem('mv-freecam-help-hidden', '1'); } catch (err) { /* storage blocked */ }
+                }
+                this.hideFreeCamHint();
+            });
+            // Scrolling the box must not move the camera or the page
+            el.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+            this.container.appendChild(el);
+            fc.helpEl = el;
+        }
+        void fc.helpEl.offsetWidth;
+        fc.helpEl.classList.add('is-open');
     }
 
     showFreeCamToast(text, duration) {
@@ -3231,6 +3336,7 @@ class ModelLoader {
         const fc = this.freeCam;
         clearTimeout(fc.hintTimer);
         if (fc.hintEl) fc.hintEl.style.opacity = '0';
+        if (fc.helpEl) fc.helpEl.classList.remove('is-open');
     }
 
     toggleFullscreen() {
