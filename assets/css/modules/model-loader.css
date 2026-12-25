@@ -369,6 +369,13 @@
 	font-size: 11px;
 }
 
+.model-viewer-controls .mv-btn {
+	width: 26px;
+	height: 26px;
+	border-radius: 8px;
+	font-size: 11px;
+}
+
 .mv-btn:focus-visible,
 .mv-quality-trigger:focus-visible,
 .mv-quality-item:focus-visible,
