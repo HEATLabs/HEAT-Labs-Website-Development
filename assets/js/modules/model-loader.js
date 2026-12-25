@@ -1110,7 +1110,7 @@ class ModelLoader {
             devBtn.type = 'button';
             devBtn.className = 'mv-btn mv-dev-btn';
             devBtn.innerHTML = '<i class="fas fa-code"></i>';
-            devBtn.dataset.mvTip = 'Dev Mode is off. Click to turn it on';
+            devBtn.dataset.mvTip = 'Dev Mode is OFF';
             devBtn.setAttribute('aria-label', 'Dev Mode');
             devBtn.setAttribute('aria-pressed', 'false');
             devBtn.addEventListener('click', () => this.toggleDevMode());
@@ -1123,7 +1123,7 @@ class ModelLoader {
         xrayBtn.type = 'button';
         xrayBtn.className = 'mv-btn mv-xray-btn';
         xrayBtn.innerHTML = '<i class="fa-regular fa-eye-slash"></i>';
-        xrayBtn.dataset.mvTip = 'X-Ray is off. Click to turn it on';
+        xrayBtn.dataset.mvTip = 'X-Ray is OFF';
         xrayBtn.setAttribute('aria-label', 'Toggle X-Ray');
         xrayBtn.addEventListener('click', () => this.toggleXRay());
 
@@ -1199,7 +1199,7 @@ class ModelLoader {
 
         const label = `x${this.uiScaleIndex + 1}`;
         this.scaleBtn.textContent = label;
-        this.scaleBtn.dataset.mvTip = `UI size: ${label}. Click to change`;
+        this.scaleBtn.dataset.mvTip = `UI size: ${label}`;
         this.scaleBtn.setAttribute('aria-label', `UI size ${label}`);
 
         try { localStorage.setItem('mv-ui-scale', this.uiScaleIndex); } catch (err) { /* storage blocked */ }
@@ -2714,11 +2714,11 @@ class ModelLoader {
             if (this.xray) {
                 xrayBtn.classList.add('active');
                 xrayBtn.innerHTML = '<i class="fa-solid fa-eye"></i>';
-                xrayBtn.dataset.mvTip = 'X-Ray is on. Click to turn it off';
+                xrayBtn.dataset.mvTip = 'X-Ray is ON';
             } else {
                 xrayBtn.classList.remove('active');
                 xrayBtn.innerHTML = '<i class="fa-regular fa-eye-slash"></i>';
-                xrayBtn.dataset.mvTip = 'X-Ray is off. Click to turn it on';
+                xrayBtn.dataset.mvTip = 'X-Ray is OFF';
             }
         }
     }
@@ -2830,8 +2830,8 @@ class ModelLoader {
         btn.classList.remove('active');
         btn.innerHTML = '<i class="fas fa-video"></i>';
         btn.dataset.mvTip = isFree
-            ? 'Free Cam is on. Click for Orbit'
-            : 'Orbit is on. Click for Free Cam';
+            ? 'Free Cam is ON'
+            : 'Free Cam is OFF';
     }
 
     // Free cam
@@ -3558,7 +3558,7 @@ class ModelLoader {
         else this.disableDevMode();
         this.devBtn.classList.toggle('active', on);
         this.devBtn.setAttribute('aria-pressed', String(on));
-        this.devBtn.dataset.mvTip = `Dev Mode is ${on ? 'on. Click to turn it off' : 'off. Click to turn it on'}`;
+        this.devBtn.dataset.mvTip = `Dev Mode is ${on ? 'ON' : 'OFF'}`;
     }
 
     enableDevMode() {
