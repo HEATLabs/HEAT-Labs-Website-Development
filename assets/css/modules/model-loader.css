@@ -188,6 +188,7 @@
 /* Button tooltips */
 .mv-btn[data-mv-tip]::after,
 .mv-dial[data-mv-tip]::after,
+.mv-gauge[data-mv-tip]::after,
 .mv-shot-btn[data-mv-tip]::after,
 .mv-shot-res[data-mv-tip]::after {
 	content: attr(data-mv-tip);
@@ -358,7 +359,7 @@
 .mv-dial[data-mv-tip]::after {
 	left: 0;
 	bottom: calc(100% + 50px);
-	max-width: var(--mv-dial);
+	max-width: calc(var(--mv-dial) + 24px);
 	box-sizing: border-box;
 	transform: translateY(4px);
 }
@@ -369,6 +370,23 @@
 		opacity: 1;
 		visibility: visible;
 		transform: translateY(0);
+		transition-delay: 0.25s;
+	}
+}
+
+/* Gun slider */
+.mv-gauge[data-mv-tip]::after {
+	left: calc(100% + 10px);
+	top: 50%;
+	transform: translate(-4px, -50%);
+}
+
+/* Mouse only */
+@media (hover: hover) {
+	.mv-gauge[data-mv-tip]:not(.is-dragging):hover::after {
+		opacity: 1;
+		visibility: visible;
+		transform: translate(0, -50%);
 		transition-delay: 0.25s;
 	}
 }
@@ -893,6 +911,7 @@
 	.mv-btn,
 	.mv-btn[data-mv-tip]::after,
 	.mv-dial[data-mv-tip]::after,
+	.mv-gauge[data-mv-tip]::after,
 	.mv-shot-btn[data-mv-tip]::after,
 	.mv-shot-res[data-mv-tip]::after,
 	.mv-btn i,

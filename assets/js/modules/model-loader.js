@@ -1542,7 +1542,7 @@ class ModelLoader {
                 </button>
             </div>
             <div class="mv-dial-row">
-                <div class="mv-dial" data-mv-tip="Drag the ring to turn the turret. Double-click to reset." aria-label="Drag the ring to turn the turret. Double-click to reset.">
+                <div class="mv-dial" data-mv-tip="Change turret angle" aria-hidden="true">
                     <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
                         <circle class="mv-dial-ring" cx="60" cy="60" r="45.5"/>
                         <circle class="mv-dial-ring-hl" cx="60" cy="60" r="45.5"/>
@@ -1558,7 +1558,7 @@ class ModelLoader {
                         </g>
                     </svg>
                 </div>
-                <div class="mv-gauge" aria-hidden="true">
+                <div class="mv-gauge" data-mv-tip="Change gun angle" aria-hidden="true">
                     <span>+</span>
                     <div class="mv-gauge-track">
                         <div class="mv-gauge-zero"></div>
