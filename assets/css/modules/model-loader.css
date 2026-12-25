@@ -112,8 +112,12 @@
 .mv-quality-trigger,
 .mv-env-trigger {
 	justify-content: flex-start;
-	width: 140px;
-	padding: 0 16px;
+	width: 112px;
+	padding: 0 9px;
+	height: 26px;
+	gap: 6px;
+	border-radius: 8px;
+	font-size: 11px;
 }
 
 .mv-quality-label,
@@ -415,7 +419,7 @@
 
 .mv-quality-chevron,
 .mv-env-chevron {
-	font-size: 10px;
+	font-size: 8px;
 	color: var(--text-secondary);
 	transition: transform var(--transition-speed) ease;
 }
@@ -428,8 +432,8 @@
 .mv-quality-spinner,
 .mv-env-spinner {
 	display: none;
-	width: 12px;
-	height: 12px;
+	width: 9px;
+	height: 9px;
 	border-radius: 50%;
 	border: 2px solid var(--border-color);
 	border-top-color: var(--accent-color);
@@ -460,12 +464,12 @@
 .mv-quality-menu,
 .mv-env-menu {
 	position: absolute;
-	top: calc(100% + 8px);
+	top: calc(100% + 6px);
 	left: 0;
 	right: 0;
 	box-sizing: border-box;
-	padding: 6px;
-	border-radius: 12px;
+	padding: 4px;
+	border-radius: 10px;
 	border: 1px solid var(--border-color);
 	background: var(--card-bg);
 	box-shadow: var(--shadow-lg);
@@ -491,11 +495,11 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	gap: 12px;
+	gap: 8px;
 	width: 100%;
-	padding: 9px 10px;
+	padding: 6px 7px;
 	border: 0;
-	border-radius: 8px;
+	border-radius: 6px;
 	background: transparent;
 	color: var(--text-primary);
 	font-family: var(--font-body);
@@ -520,7 +524,7 @@
 
 .mv-q-name,
 .mv-e-name {
-	font-size: 13px;
+	font-size: 11px;
 	font-weight: 600;
 	white-space: nowrap;
 }
@@ -564,7 +568,7 @@
 
 .mv-q-check,
 .mv-e-check {
-	font-size: 12px;
+	font-size: 11px;
 	color: var(--accent-color);
 	opacity: 0;
 }
@@ -854,9 +858,7 @@
 		transform: scale(min(var(--mv-scale, 1), 1.2));
 	}
 
-	.mv-btn,
-	.mv-quality-trigger,
-	.mv-env-trigger {
+	.mv-btn {
 		height: 34px;
 	}
 
