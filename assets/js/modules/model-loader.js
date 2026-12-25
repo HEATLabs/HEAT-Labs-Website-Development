@@ -1554,7 +1554,7 @@ class ModelLoader {
                         <rect class="mv-tank-hull" x="49" y="43" width="22" height="34" rx="4"/>
                         <g class="mv-tank-turret">
                             <rect class="mv-tank-barrel" x="58.6" y="33" width="2.8" height="27" rx="1.2"/>
-                            <ellipse class="mv-tank-body" cx="60" cy="60" rx="8.5" ry="9.5"/>
+                            <circle class="mv-tank-body" cx="60" cy="60" r="9"/>
                         </g>
                     </svg>
                 </div>
