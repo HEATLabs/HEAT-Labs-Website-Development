@@ -396,8 +396,8 @@ class ModelLoader {
         };
         this.isCapturing = false;
 
-        // Sizes for x1, x2 and x3
-        this.uiScales = [1, 1.2, 1.4];
+        // Sizes for x1 to x5
+        this.uiScales = [1, 1.2, 1.4, 1.6, 1.8];
         this.uiScaleIndex = 0;
 
         // Logo stamped on every screenshot
@@ -1146,7 +1146,7 @@ class ModelLoader {
         controlsContainer.appendChild(cameraModeBtn);
         this.cameraModeBtn = cameraModeBtn;
 
-        // UI size button, cycles x1, x2, x3
+        // UI size button, cycles x1 to x5
         const scaleBtn = document.createElement('button');
         scaleBtn.type = 'button';
         scaleBtn.className = 'mv-btn mv-scale-btn';
@@ -1199,8 +1199,8 @@ class ModelLoader {
 
         const label = `x${this.uiScaleIndex + 1}`;
         this.scaleBtn.textContent = label;
-        this.scaleBtn.dataset.mvTip = `UI size: ${label}`;
-        this.scaleBtn.setAttribute('aria-label', `UI size ${label}`);
+        this.scaleBtn.dataset.mvTip = `UI scaling: ${label}`;
+        this.scaleBtn.setAttribute('aria-label', `UI scaling ${label}`);
 
         try { localStorage.setItem('mv-ui-scale', this.uiScaleIndex); } catch (err) { /* storage blocked */ }
     }
