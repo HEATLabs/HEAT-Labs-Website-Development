@@ -858,17 +858,11 @@
 		transform: scale(min(var(--mv-scale, 1), 1.2));
 	}
 
-	.mv-btn {
-		height: 34px;
-	}
-
-	.mv-btn {
-		width: 34px;
-	}
-
 	.mv-dial-wrap--no-rig .mv-reset-btn {
-		width: 34px;
-		height: 34px;
+		width: 26px;
+		height: 26px;
+		border-radius: 8px;
+		font-size: 11px;
 	}
 
 	.mv-dial-wrap {
@@ -878,15 +872,19 @@
 
 	.mv-dial-wrap {
 		--mv-dial: 100px;
-		--mv-readout-w: 120px;
+		--mv-gap: 18px;
+		--mv-readout-w: 128px;
 		--mv-gauge-h: 112px;
-		--mv-look-offset: 38px;
 	}
 
 	.mv-dial-readout {
 		gap: 4px;
-		padding: 0 6px;
+		padding: 0 4px;
 		font-size: 10px;
+	}
+
+	.mv-dial-readout b {
+		margin-left: 2px;
 	}
 }
 
