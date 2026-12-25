@@ -1531,7 +1531,7 @@ class ModelLoader {
         wrap.innerHTML = `
             <div class="mv-shot-bar" role="group" aria-label="Screenshot">
                 <button type="button" class="mv-shot-res is-active" data-res="hd" aria-pressed="true">HD</button>
-                <button type="button" class="mv-shot-res" data-res="4k" aria-pressed="false">4K</button>
+                <button type="button" class="mv-shot-res" data-res="4k" data-mv-tip="Screenshot quality" aria-pressed="false">4K</button>
                 <button type="button" class="mv-shot-res" data-res="8k" aria-pressed="false">8K</button>
                 <span class="mv-shot-sep"></span>
                 <button type="button" class="mv-shot-btn mv-shot-bg is-active" data-mv-tip="Background on" aria-label="Background" aria-pressed="true">

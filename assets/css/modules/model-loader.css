@@ -328,6 +328,28 @@
 	transition-delay: 0.25s;
 }
 
+/* Shared tooltip */
+.mv-shot-res::before {
+	content: '';
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	left: -2px;
+	right: -2px;
+}
+
+.mv-shot-bar:has(.mv-shot-res:hover) .mv-shot-res[data-mv-tip]::after,
+.mv-shot-bar:has(.mv-shot-res:focus-visible) .mv-shot-res[data-mv-tip]::after {
+	opacity: 1;
+	visibility: visible;
+	transform: translate(-50%, 0);
+	transition-delay: 0.25s;
+}
+
+.mv-shot-res[data-mv-tip]::after {
+	left: calc(50% + 16px);
+}
+
 /* Turret dial */
 .mv-dial[data-mv-tip]::after {
 	left: 0;
