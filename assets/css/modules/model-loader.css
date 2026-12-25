@@ -717,7 +717,7 @@
 	height: var(--mv-gauge-h);
 	padding: 5px 0;
 	border: 1px solid var(--border-color);
-	border-radius: 13px;
+	border-radius: 8px;
 	background: var(--header-bg);
 	box-shadow: var(--shadow);
 	backdrop-filter: blur(10px);
