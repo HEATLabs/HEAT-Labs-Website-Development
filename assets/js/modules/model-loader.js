@@ -3049,7 +3049,7 @@ class ModelLoader {
 
         const canvas = this.renderer.domElement;
         canvas.style.cursor = '';
-        canvas.style.touchAction = '';
+        canvas.style.touchAction = 'none';
 
         if (!this.controls || !this.initialTarget) return;
 
