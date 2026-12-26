@@ -3741,11 +3741,11 @@ class ModelLoader {
 
     enableDevMode() {
         const options = [
-            ['modelBox', 'Model bounding box', true],
-            ['meshBoxes', 'Mesh bounding boxes', true],
-            ['axes', 'Axes (X red, Y green, Z blue)', true],
-            ['grid', 'Unit grid', true],
-            ['pivots', 'Turret / gun pivots', true],
+            ['modelBox', 'Model bounding box', false],
+            ['meshBoxes', 'Mesh bounding boxes', false],
+            ['axes', 'Axes (X red, Y green, Z blue)', false],
+            ['grid', 'Unit grid', false],
+            ['pivots', 'Turret / gun pivots', false],
             ['lights', 'Light and shadow helpers', false],
             ['wireframe', 'Wireframe', false]
         ];
