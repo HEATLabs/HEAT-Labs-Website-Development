@@ -1119,3 +1119,47 @@
 		max-height: calc(100% - 340px * var(--mv-scale, 1));
 	}
 }
+
+.mv-dev-actions {
+	flex-wrap: wrap;
+}
+
+.mv-dev-panel select {
+	font: inherit;
+	color: inherit;
+	background: var(--bg-tertiary);
+	border: 1px solid var(--border-color);
+	border-radius: 6px;
+}
+
+.mv-dev-panel input[type="range"] {
+	flex: 1;
+	min-width: 0;
+}
+
+.mv-dev-graph {
+	width: 100%;
+	margin-top: 8px;
+}
+
+.mv-dev-graph[hidden] {
+	display: none;
+}
+
+.mv-dev-panel details {
+	margin-top: 8px;
+}
+
+.mv-dev-panel summary {
+	cursor: pointer;
+	font-weight: 700;
+}
+
+.mv-dev-panel details button {
+	font: inherit;
+	color: inherit;
+	background: var(--bg-tertiary);
+	border: 1px solid var(--border-color);
+	border-radius: 6px;
+	cursor: pointer;
+}

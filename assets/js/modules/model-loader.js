@@ -929,25 +929,12 @@ class ModelLoader {
         this.floor.name = 'studio-floor';
 
         const FLOOR_ORDER = -10;
-        const poolRes = 512;
-        const poolCanvas = document.createElement('canvas');
-        poolCanvas.width = poolCanvas.height = poolRes;
-        const poolCtx = poolCanvas.getContext('2d');
-        const poolGradient = poolCtx.createRadialGradient(
-            poolRes / 2, poolRes / 2, 0,
-            poolRes / 2, poolRes / 2, poolRes / 2
-        );
         const glow = this.getActiveEnvironmentPreset().lighting.floorGlow;
-        poolGradient.addColorStop(0, `rgba(${glow.color}, ${glow.center})`);
-        poolGradient.addColorStop(0.45, `rgba(${glow.color}, ${glow.middle})`);
-        poolGradient.addColorStop(1, `rgba(${glow.color}, 0)`);
-        poolCtx.fillStyle = poolGradient;
-        poolCtx.fillRect(0, 0, poolRes, poolRes);
 
         const pool = new THREE.Mesh(
             new THREE.PlaneGeometry(glow.size, glow.size),
             new THREE.MeshBasicMaterial({
-                map: new THREE.CanvasTexture(poolCanvas),
+                map: this.createGlowTexture(glow),
                 transparent: true,
                 depthWrite: false,
                 fog: false
@@ -956,6 +943,7 @@ class ModelLoader {
         pool.rotation.x = -Math.PI / 2;
         pool.position.y = 0.001;
         pool.renderOrder = FLOOR_ORDER;
+        pool.name = 'floor-pool';
         this.floor.add(pool);
 
         // Load floor textures first so we know whether a floor texture is present
@@ -2372,6 +2360,16 @@ class ModelLoader {
     updateRig(delta) {
         if (!this.rig) return;
 
+        // Dev rig override ignores limits
+        if (this.dev?.flags.rigManual) {
+            this.turretAngle = this.dev.manual.turret;
+            this.gunAngle = this.dev.manual.gun;
+            this.applyRigPose();
+            this.updateDialVisual();
+            this.syncBoundingBoxes();
+            return;
+        }
+
         const cfg = this.rigConfig;
         if (this.lookAtCamera) this.aimAtCamera();
         this.gunTarget = Math.min(cfg.gunMaxDeg, Math.max(cfg.gunMinDeg, this.gunTarget));
@@ -3722,7 +3720,9 @@ class ModelLoader {
         // Render scene
         const switching = this.isSwitchingEnvironment || this.isSwitchingQuality;
         if (!switching && this.renderer && this.scene && this.camera) {
+            const restore = this.dev && this.applyDevView();
             this.renderer.render(this.scene, this.camera);
+            if (restore) restore();
         }
 
         if (this.dev) this.devFrame(delta);
@@ -3747,7 +3747,11 @@ class ModelLoader {
             ['grid', 'Unit grid', false],
             ['pivots', 'Turret / gun pivots', false],
             ['lights', 'Light and shadow helpers', false],
-            ['wireframe', 'Wireframe', false]
+            ['wireframe', 'Wireframe', false],
+            ['modules', 'Show hidden modules', false],
+            ['measure', 'Measure (click two points)', false],
+            ['hdriBg', 'HDRI background', false],
+            ['graph', 'Frame time graph', false]
         ];
 
         const panel = document.createElement('div');
@@ -3763,7 +3767,15 @@ class ModelLoader {
             selectedHelper: null,
             frames: 0,
             time: 0,
-            fps: 0
+            fps: 0,
+            view: 'off',
+            hidden: new Set(),
+            isolate: false,
+            points: [],
+            frameTimes: [],
+            sliders: [],
+            boxes: {},
+            materials: this.createDevMaterials()
         };
 
         options.forEach(([key, label, initial]) => {
@@ -3774,11 +3786,46 @@ class ModelLoader {
             box.checked = initial;
             box.addEventListener('change', () => {
                 d.flags[key] = box.checked;
+                if (key === 'measure') d.points = [];
+                if (key === 'hdriBg' && !box.checked) {
+                    this.hdriConfig.showBackground = !!this.getActiveEnvironmentPreset().lighting.hdri.showBackground;
+                    this.applyHDRIState(this.hdriActive);
+                }
+                if (key === 'graph') d.graph.hidden = !box.checked;
                 this.buildDevHelpers();
                 box.blur(); // a focused input would swallow free cam keys
             });
             row.append(box, ' ' + label);
             panel.appendChild(row);
+            d.boxes[key] = box;
+        });
+
+        // Material view
+        const viewRow = document.createElement('label');
+        const select = document.createElement('select');
+        [['off', 'Textured'], ['clay', 'Clay'], ['normals', 'Normals'], ['uv', 'UV checker']]
+            .forEach(([value, text]) => select.add(new Option(text, value)));
+        select.addEventListener('change', () => { d.view = select.value; select.blur(); });
+        viewRow.append('View ', select);
+        panel.appendChild(viewRow);
+
+        // Live lighting sliders
+        [['exposure', 'Exposure'], ['intensity', 'HDRI on tank']].forEach(([key, label]) => {
+            const row = document.createElement('label');
+            const input = document.createElement('input');
+            const value = document.createElement('span');
+            Object.assign(input, { type: 'range', min: 0, max: 3, step: 0.05 });
+            input.addEventListener('input', () => {
+                this.hdriConfig[key] = Number(input.value);
+                if (key === 'exposure') d.edit.exposure = Number(input.value);
+                else d.edit.hdri.intensity = Number(input.value);
+                value.textContent = Number(input.value).toFixed(2);
+                this.applyHDRIState(this.hdriActive);
+            });
+            input.addEventListener('change', () => input.blur());
+            row.append(label, input, value);
+            panel.appendChild(row);
+            d.sliders.push({ key, input, value });
         });
 
         const actions = document.createElement('div');
@@ -3790,14 +3837,32 @@ class ModelLoader {
             b.addEventListener('click', () => { fn(); b.blur(); });
             actions.appendChild(b);
         };
-        addAction('Log model tree', () => this.logModelTree());
-        addAction('Copy report', () => {
-            const text = d.output.textContent;
-            const fallback = () => console.log(text);
-            if (navigator.clipboard) navigator.clipboard.writeText(text).catch(fallback);
-            else fallback();
+        addAction('Hide selected', () => {
+            if (!d.selected) return;
+            d.hidden.add(d.selected);
+            d.selected = null;
+            d.isolate = false;
+            this.buildDevHelpers();
         });
+        addAction('Isolate selected', () => { d.isolate = !!d.selected && !d.isolate; });
+        addAction('Show all', () => { d.hidden.clear(); d.isolate = false; });
+        addAction('Log model tree', () => this.logModelTree());
+        addAction('Log textures', () => this.logTextures());
+        addAction('Copy report', () => this.copyDevText(d.output.textContent));
+        addAction('Copy camera', () => this.copyDevText(JSON.stringify({
+            mode: this.cameraMode,
+            fov: this.camera.fov,
+            position: this.camera.position.toArray().map(n => +n.toFixed(3)),
+            target: this.controls.target.toArray().map(n => +n.toFixed(3))
+        })));
+        addAction('Reset dev', () => { this.disableDevMode(); this.enableDevMode(); });
         panel.appendChild(actions);
+
+        d.graph = document.createElement('canvas');
+        Object.assign(d.graph, { width: 240, height: 40, hidden: true, className: 'mv-dev-graph' });
+        panel.appendChild(d.graph);
+
+        this.buildDevTools(panel);
 
         d.output = document.createElement('pre');
         panel.appendChild(d.output);
@@ -3822,6 +3887,12 @@ class ModelLoader {
         const d = this.dev;
         if (!d) return;
         this.clearDevHelpers();
+        this.setFloorGlow(this.getActiveEnvironmentPreset().lighting.floorGlow);
+        this.applyLighting(this.getActiveEnvironmentPreset().lighting);
+        this.applyHDRIState(this.hdriActive);
+        const { checker, ...materials } = d.materials;
+        Object.values(materials).forEach(m => m.dispose());
+        checker.dispose();
         const canvas = this.renderer.domElement;
         canvas.removeEventListener('pointerdown', d.onDown);
         canvas.removeEventListener('pointerup', d.onUp);
@@ -3867,7 +3938,12 @@ class ModelLoader {
     buildDevHelpers() {
         const d = this.dev;
         this.clearDevHelpers();
-        if (d.model !== this.model) d.selected = null;
+        if (d.model !== this.model) {
+            d.selected = null;
+            d.hidden.clear();
+            d.isolate = false;
+            d.points = [];
+        }
         d.model = this.model;
         const f = d.flags;
 
@@ -3905,6 +3981,377 @@ class ModelLoader {
             d.selectedHelper = this.addDevHelper(new THREE.BoxHelper(d.selected, 0x00ff00));
         }
         this.setDevWireframe(this.model, f.wireframe);
+
+        d.points.forEach((p) => {
+            const dot = new THREE.Mesh(
+                new THREE.SphereGeometry(0.04, 10, 8),
+                new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true })
+            );
+            dot.position.copy(p);
+            dot.renderOrder = 1001;
+            this.addDevHelper(dot);
+        });
+        if (d.points.length === 2) {
+            const line = new THREE.Line(
+                new THREE.BufferGeometry().setFromPoints(d.points),
+                new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true })
+            );
+            line.renderOrder = 1001;
+            this.addDevHelper(line);
+        }
+
+        // Environment switches reset the lighting, so follow it
+        if (f.hdriBg && !this.hdriConfig.showBackground) {
+            this.hdriConfig.showBackground = true;
+            this.applyHDRIState(this.hdriActive);
+        }
+        this.syncDevTools();
+        d.sliders.forEach(({ key, input, value }) => {
+            input.value = this.hdriConfig[key];
+            value.textContent = Number(this.hdriConfig[key]).toFixed(2);
+        });
+    }
+
+    createGlowTexture(glow) {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 512;
+        const ctx = canvas.getContext('2d');
+        const gradient = ctx.createRadialGradient(256, 256, 0, 256, 256, 256);
+        gradient.addColorStop(0, `rgba(${glow.color}, ${glow.center})`);
+        gradient.addColorStop(0.45, `rgba(${glow.color}, ${glow.middle})`);
+        gradient.addColorStop(1, `rgba(${glow.color}, 0)`);
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, 512, 512);
+        return new THREE.CanvasTexture(canvas);
+    }
+
+    // Only the studio floor has a glow
+    setFloorGlow(glow) {
+        const pool = this.floor?.getObjectByName('floor-pool');
+        if (!pool || !glow) return;
+        pool.material.map.dispose();
+        pool.material.map = this.createGlowTexture(glow);
+        pool.scale.setScalar(glow.size / pool.geometry.parameters.width);
+    }
+
+    buildDevTools(panel) {
+        const d = this.dev;
+        const make = (tag, parent, props = {}) => parent.appendChild(Object.assign(document.createElement(tag), props));
+        const section = (title) => {
+            const el = make('details', panel);
+            make('summary', el, { textContent: title });
+            return el;
+        };
+        const button = (parent, text, fn) => {
+            const b = make('button', parent, { type: 'button', textContent: text });
+            b.addEventListener('click', () => { fn(); b.blur(); });
+        };
+        const slider = (parent, text, min, max, step, onInput) => {
+            const row = make('label', parent);
+            row.append(text);
+            const input = make('input', row, { type: 'range', min, max, step });
+            const value = make('span', row);
+            input.addEventListener('input', () => {
+                value.textContent = input.value;
+                onInput(Number(input.value));
+            });
+            input.addEventListener('change', () => input.blur());
+            return (v) => { input.value = v; value.textContent = +Number(v).toFixed(4); };
+        };
+
+        // Lighting editor
+        const lighting = section('Lighting editor');
+        d.editors = [];
+        const apply = () => {
+            this.applyLighting(d.edit);
+            this.applyHDRIState(this.hdriActive);
+            this.buildDevHelpers();
+        };
+        const field = (text, min, max, step, get, set) => {
+            const show = slider(lighting, text, min, max, step, (v) => { set(v); apply(); });
+            d.editors.push(() => show(get()));
+        };
+        ['key', 'fill'].forEach((name) => {
+            const light = () => d.edit[name];
+            make('strong', lighting, { textContent: name.toUpperCase() });
+            field('Intensity', 0, 15, 0.05, () => light().intensity, v => { light().intensity = v; });
+            field('HDRI scale', 0, 2, 0.05, () => d.edit.lightScale[name], v => { d.edit.lightScale[name] = v; });
+            ['X', 'Y', 'Z'].forEach((axis, i) =>
+                field(axis, -20, 20, 0.5, () => light().position[i], v => { light().position[i] = v; }));
+            field('Shadow bias', -0.005, 0.005, 0.0001, () => light().shadow.bias, v => { light().shadow.bias = v; });
+            const row = make('label', lighting);
+            row.append('Color');
+            const color = make('input', row, { type: 'color' });
+            color.addEventListener('input', () => { light().color = parseInt(color.value.slice(1), 16); apply(); });
+            color.addEventListener('change', () => color.blur());
+            d.editors.push(() => { color.value = '#' + light().color.toString(16).padStart(6, '0'); });
+        });
+        make('strong', lighting, { textContent: 'FLOOR GLOW' });
+        [['size', 1, 60, 1], ['center', 0, 1, 0.01], ['middle', 0, 1, 0.01]].forEach(([key, min, max, step]) => {
+            const show = slider(lighting, key, min, max, step, (v) => {
+                if (!d.edit.floorGlow) return;
+                d.edit.floorGlow[key] = v;
+                this.setFloorGlow(d.edit.floorGlow);
+            });
+            d.editors.push(() => show(d.edit.floorGlow?.[key] ?? 0));
+        });
+        make('strong', lighting, { textContent: 'AMBIENT AND HDRI' });
+        field('Ambient', 0, 10, 0.05, () => d.edit.ambient.intensity, v => { d.edit.ambient.intensity = v; });
+        field('Ambient HDRI scale', 0, 2, 0.05, () => d.edit.lightScale.ambient, v => { d.edit.lightScale.ambient = v; });
+        field('HDRI on floor', 0, 3, 0.05, () => d.edit.hdri.floorIntensity, v => { d.edit.hdri.floorIntensity = v; });
+        field('HDRI rotation', -180, 180, 1, () => d.edit.hdri.rotation || 0, v => { d.edit.hdri.rotation = v; });
+        field('Background blur', 0, 1, 0.01, () => d.edit.hdri.backgroundBlurriness || 0, v => { d.edit.hdri.backgroundBlurriness = v; });
+        field('Shadow opacity', 0, 1, 0.01, () => d.edit.shadowOpacity ?? 0, v => { d.edit.shadowOpacity = v; });
+
+        const copyRow = make('div', lighting, { className: 'mv-dev-actions' });
+        button(copyRow, 'Copy lights', () => {
+            const { lightScale, ambient, key, fill, shadowOpacity, floorGlow } = d.edit;
+            this.copyDevText(this.formatPreset({ lightScale, ambient, key, fill, shadowOpacity, floorGlow }));
+        });
+        button(copyRow, 'Copy HDRI', () => {
+            const { toneMapping, exposure, hdri } = d.edit;
+            this.copyDevText(this.formatPreset({
+                toneMapping, exposure,
+                // The background checkbox counts too
+                hdri: { ...hdri, showBackground: !!this.hdriConfig.showBackground }
+            }));
+        });
+        button(copyRow, 'Copy preset', () => this.copyDevText(this.formatPreset({
+            lighting: { ...d.edit, hdri: { ...d.edit.hdri, showBackground: !!this.hdriConfig.showBackground } }
+        })));
+
+        // Rig inspector
+        const rig = section('Rig inspector');
+        const toggle = make('label', rig);
+        const box = make('input', toggle, { type: 'checkbox' });
+        toggle.append(' Manual override (no limits)');
+        d.manual = { turret: this.turretAngle, gun: this.gunAngle };
+        const showTurret = slider(rig, 'Turret', -180, 180, 1, v => { d.manual.turret = v; });
+        const showGun = slider(rig, 'Gun', -90, 90, 0.5, v => { d.manual.gun = v; });
+        box.addEventListener('change', () => {
+            d.manual = { turret: this.turretAngle, gun: this.gunAngle };
+            showTurret(d.manual.turret);
+            showGun(d.manual.gun);
+            d.flags.rigManual = box.checked;
+            box.blur();
+        });
+        showTurret(d.manual.turret);
+        showGun(d.manual.gun);
+        const nodes = make('pre', rig);
+        button(rig, 'List matched nodes', () => {
+            const names = [];
+            this.model.traverse((o) => { if (/turret|gun|cannon|barrel/i.test(o.name)) names.push(o.name); });
+            nodes.textContent = `Turret: ${this.rig?.turret?.node.name || 'NOT FOUND'}\n` +
+                `Gun: ${this.rig?.gun?.node.name || 'NOT FOUND'}\nCandidates:\n${names.join('\n') || 'none'}`;
+        });
+
+        // Model checker
+        const checker = section('Model checker');
+        const report = make('pre', checker);
+        button(checker, 'Check model', () => { report.textContent = this.checkModel().join('\n') || 'No problems found'; });
+
+        // SD vs HD
+        const compare = section('SD vs HD');
+        const table = make('pre', compare);
+        button(compare, 'Compare', () => { table.textContent = this.compareQualities(); });
+
+        // Camera bookmarks, kept in this browser so they work across tanks
+        const bookmarks = section('Camera bookmarks');
+        [1, 2, 3, 4].forEach((slot) => {
+            const row = make('div', bookmarks, { className: 'mv-dev-actions' });
+            button(row, `Save ${slot}`, () => this.saveBookmark(slot));
+            button(row, `Go ${slot}`, () => this.loadBookmark(slot));
+        });
+    }
+
+    // Object entries as they are written inside environmentPresets, colors in hex
+    formatPreset(block) {
+        return JSON.stringify(block, (k, v) =>
+            k === 'color' && typeof v === 'number' ? '0x' + v.toString(16).padStart(6, '0') : v, 4)
+            .replace(/"(0x[0-9a-f]{6})"/g, '$1')
+            .slice(2, -2)
+            .replace(/^ {4}/gm, '') + ',';
+    }
+
+    // Refills the editor after an environment switch
+    syncDevTools() {
+        const d = this.dev;
+        if (!d.editors || d.editEnv === this.currentEnvironment) return;
+        d.editEnv = this.currentEnvironment;
+        d.edit = JSON.parse(JSON.stringify(this.getActiveEnvironmentPreset().lighting));
+        d.editors.forEach(fill => fill());
+    }
+
+    checkModel() {
+        const warnings = [];
+        const modules = new Set(['engine', 'fuel', 'crew', 'ammo']);
+        this.model.traverse((o) => {
+            if (!o.isMesh) return;
+            const name = o.name || '(unnamed)';
+            if (!o.geometry.attributes.uv) warnings.push(`No UVs: ${name}`);
+            if (!o.geometry.attributes.normal) warnings.push(`No normals: ${name}`);
+            this.getMaterials(o).forEach((m) => {
+                modules.delete(m.name);
+                if (!m.name) warnings.push(`Unnamed or default material: ${name}`);
+            });
+        });
+        this.getModelTextures().forEach((t) => {
+            const { width, height } = t.image || {};
+            if (!width) return;
+            const label = `${t.name || '(unnamed)'} ${width}x${height}`;
+            if (!THREE.MathUtils.isPowerOfTwo(width) || !THREE.MathUtils.isPowerOfTwo(height)) warnings.push(`Not power of two: ${label}`);
+            if (Math.max(width, height) > 2048) warnings.push(`Large texture: ${label}`);
+        });
+        modules.forEach(m => warnings.push(`Missing module material: ${m}`));
+        return warnings;
+    }
+
+    compareQualities() {
+        const column = (quality) => {
+            const model = this.modelCache[quality] || (quality === this.currentQuality ? this.model : null);
+            if (!model) return null;
+            const url = quality === 'hd' ? this.modelPathHD : this.modelPathSD || this.modelPath;
+            const s = this.getModelStats(model);
+            const entry = url && performance.getEntriesByName(new URL(url, location.href).href).pop();
+            const bytes = entry ? entry.encodedBodySize || entry.transferSize : 0;
+            return [Math.round(s.triangles), s.textures, bytes ? (bytes / 1048576).toFixed(2) + ' MB' : 'n/a',
+                this.loadTimes[url] ? (this.loadTimes[url] / 1000).toFixed(2) + ' s' : 'n/a'];
+        };
+        const sd = column('sd');
+        const hd = column('hd');
+        return ['Triangles', 'Textures', 'File size', 'Load time']
+            .map((label, i) => `${label}: SD ${sd ? sd[i] : '-'} | HD ${hd ? hd[i] : '-'}`)
+            .join('\n') + (hd ? '' : '\nSwitch to HD once to load it');
+    }
+
+    saveBookmark(slot) {
+        const target = this.cameraMode === 'free'
+            ? this.camera.getWorldDirection(new THREE.Vector3()).add(this.camera.position)
+            : this.controls.target;
+        try {
+            localStorage.setItem(`mv-dev-camera-${slot}`, JSON.stringify({
+                position: this.camera.position.toArray(), target: target.toArray(), fov: this.camera.fov
+            }));
+        } catch (error) {
+            console.warn('[ModelLoader] Could not save bookmark:', error);
+        }
+    }
+
+    loadBookmark(slot) {
+        let saved = null;
+        try {
+            saved = JSON.parse(localStorage.getItem(`mv-dev-camera-${slot}`));
+        } catch (error) {
+            console.warn('[ModelLoader] Could not read bookmark:', error);
+        }
+        if (!saved) return;
+        const position = new THREE.Vector3().fromArray(saved.position);
+        const target = new THREE.Vector3().fromArray(saved.target);
+        this.freeCam.fovTarget = saved.fov;
+        this.camera.fov = saved.fov;
+        this.camera.updateProjectionMatrix();
+        this.cameraAnim = null;
+        this.camera.position.copy(position);
+        this.camera.lookAt(target);
+        if (this.cameraMode === 'free') {
+            this.syncFreeCamFromCamera();
+        } else {
+            this.controls.enabled = true;
+            this.controls.target.copy(target);
+        }
+    }
+
+    createDevMaterials() {
+        const c = document.createElement('canvas');
+        c.width = c.height = 256;
+        const ctx = c.getContext('2d');
+        for (let y = 0; y < 8; y++) {
+            for (let x = 0; x < 8; x++) {
+                ctx.fillStyle = (x + y) % 2 ? '#222' : `hsl(${x * 45}, 70%, ${40 + y * 5}%)`;
+                ctx.fillRect(x * 32, y * 32, 32, 32);
+            }
+        }
+        const checker = new THREE.CanvasTexture(c);
+        checker.wrapS = checker.wrapT = THREE.RepeatWrapping;
+        checker.colorSpace = THREE.SRGBColorSpace;
+        const side = THREE.DoubleSide;
+        return {
+            checker,
+            clay: new THREE.MeshStandardMaterial({ color: 0xb0b0b0, roughness: 0.8, metalness: 0, side }),
+            normals: new THREE.MeshNormalMaterial({ side }),
+            uv: new THREE.MeshBasicMaterial({ map: checker, side }),
+            module: new THREE.MeshBasicMaterial({ color: 0xff8800, transparent: true, opacity: 0.6, depthTest: false, side })
+        };
+    }
+
+    isDevMeshHidden(mesh) {
+        const d = this.dev;
+        return d.hidden.has(mesh) || (d.isolate && !!d.selected && mesh !== d.selected);
+    }
+
+    isModuleMesh(mesh) {
+        return this.getMaterials(mesh).some(m => ['engine', 'fuel', 'crew', 'ammo'].includes(m.name));
+    }
+
+    // Applies view modes and hiding for one draw
+    applyDevView() {
+        const d = this.dev;
+        if (!this.model || (d.view === 'off' && !d.flags.modules && !d.hidden.size && !d.isolate)) return null;
+        const changed = [];
+        this.model.traverse((o) => {
+            if (!o.isMesh) return;
+            changed.push([o, o.material, o.visible]);
+            if (this.isDevMeshHidden(o)) o.visible = false;
+            else if (d.flags.modules && this.isModuleMesh(o)) o.material = d.materials.module;
+            else if (d.view !== 'off') {
+                if (this.getMaterials(o).every(m => m.opacity === 0)) o.visible = false;
+                else o.material = d.materials[d.view];
+            }
+        });
+        return () => changed.forEach(([o, material, visible]) => {
+            o.material = material;
+            o.visible = visible;
+        });
+    }
+
+    copyDevText(text) {
+        const fallback = () => console.log(text);
+        if (navigator.clipboard) navigator.clipboard.writeText(text).catch(fallback);
+        else fallback();
+    }
+
+    getModelTextures() {
+        const textures = new Set();
+        this.model.traverse((o) => {
+            if (!o.isMesh) return;
+            this.getMaterials(o).forEach((m) => {
+                Object.values(m).forEach(v => { if (v && v.isTexture && v !== this.envMap) textures.add(v); });
+            });
+        });
+        return [...textures];
+    }
+
+    logTextures() {
+        console.table(this.getModelTextures().map(t => ({
+            name: t.name || '(unnamed)',
+            width: t.image?.width,
+            height: t.image?.height,
+            anisotropy: t.anisotropy
+        })));
+    }
+
+    drawDevGraph(delta) {
+        const d = this.dev;
+        d.frameTimes.push(delta * 1000);
+        if (d.frameTimes.length > 120) d.frameTimes.shift();
+        const ctx = d.graph.getContext('2d');
+        const { width, height } = d.graph;
+        ctx.clearRect(0, 0, width, height);
+        d.frameTimes.forEach((ms, i) => {
+            const h = Math.min(1, ms / 50) * height;
+            ctx.fillStyle = ms <= 17.5 ? '#4caf50' : ms <= 34 ? '#ffb300' : '#f44336';
+            ctx.fillRect(i * 2, height - h, 2, h);
+        });
     }
 
     pickDevMesh(e) {
@@ -3918,8 +4365,16 @@ class ModelLoader {
         ray.setFromCamera(pointer, this.camera);
         // Skip fully transparent meshes such as hidden modules
         const hit = ray.intersectObject(this.model, true)
-            .find(h => h.object.isMesh && this.getMaterials(h.object).some(m => m.opacity > 0));
-        d.selected = hit ? hit.object : null;
+            .find(h => h.object.isMesh && !this.isDevMeshHidden(h.object) && (
+                this.getMaterials(h.object).some(m => m.opacity > 0) || (d.flags.modules && this.isModuleMesh(h.object))));
+        if (d.flags.measure) {
+            if (!hit) return;
+            if (d.points.length === 2) d.points = [];
+            d.points.push(hit.point.clone());
+        } else {
+            d.selected = hit ? hit.object : null;
+            if (!d.selected) d.isolate = false;
+        }
         this.buildDevHelpers();
         this.updateDevStats();
     }
@@ -3938,6 +4393,7 @@ class ModelLoader {
     devFrame(delta) {
         const d = this.dev;
         if (d.model !== this.model) this.buildDevHelpers();
+        if (d.flags.graph) this.drawDevGraph(delta);
 
         // Keep boxes in step with turret, gun and reset movement
         d.meshHelpers.forEach(h => h.update());
@@ -4024,8 +4480,20 @@ class ModelLoader {
             `Canvas ${canvas.width} x ${canvas.height} @ ${this.renderer.getPixelRatio()}x`,
             `GPU ${gpu ? gl.getParameter(gpu.UNMASKED_RENDERER_WEBGL) : 'n/a'}`,
             '',
-            'SELECTED (click a part)'
+            `Hidden meshes ${d.hidden.size}${d.isolate ? ', isolating selection' : ''}`,
+            `Texture memory about ${(this.getModelTextures().reduce((sum, t) =>
+                sum + (t.image?.width || 0) * (t.image?.height || 0) * 4 * 4 / 3, 0) / 1048576).toFixed(0)} MB`,
+            ''
         ];
+        if (d.flags.measure) {
+            let result = 'click two points';
+            if (d.points.length === 2) {
+                const length = d.points[0].distanceTo(d.points[1]);
+                result = `${length.toFixed(3)} viewer units, ${(length / this.model.scale.x).toFixed(3)} model units`;
+            }
+            lines.push('MEASURE', result, '');
+        }
+        lines.push('SELECTED (click a part)');
 
         const m = d.selected;
         if (m) {
