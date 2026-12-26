@@ -172,6 +172,14 @@ class ModelLoader {
                     scale: null,          // set a number to size the hangar by hand
                     rotationY: 0,         // degrees
                     offset: [0, 0, 0]     // nudge after auto placement (x, y, z)
+                },
+                // Exhibition turntable
+                turntable: {
+                    names: [],
+                    pattern: /platform/i,
+                    exclude: null,
+                    degreesPerSecond: 8,
+                    smoothing: 2
                 }
             },
             lightweight: {
@@ -214,6 +222,14 @@ class ModelLoader {
         };
         this.environmentScenes = {};
         this.activeEnvironmentScene = null;
+
+        // Turntable rotation
+        this.rotateBtn = null;
+        this.turntable = null;
+        this.isRotating = false;
+        this.spinAngle = 0;
+        this.spinSpeed = 0;
+        this.spinReturning = false;
 
         // Top right bar
         this.topbar = null;
@@ -1502,6 +1518,161 @@ class ModelLoader {
         if (next) this.scene.add(next);
         if (this.floor) this.floor.visible = !next && showFloor;
         if (this.shadowGround) this.shadowGround.position.y = next ? 0.005 : 0;
+        this.refreshTurntable();
+    }
+
+    // Turntable rig
+    refreshTurntable() {
+        this.isRotating = false;
+        this.spinReturning = false;
+        this.spinSpeed = 0;
+        this.spinAngle = 0;
+        this.applySpinPose();
+        this.turntable = null;
+        this.removeRotateButton();
+
+        const cfg = this.getActiveEnvironmentPreset().turntable;
+        if (!cfg || !this.activeEnvironmentScene) return;
+
+        this.turntable = this.setupTurntable(this.activeEnvironmentScene, cfg);
+        if (this.turntable) this.createRotateButton();
+    }
+
+    // Finds the platform nodes and prepares them to be rotated
+    setupTurntable(scene, cfg) {
+        if (scene.userData.mvTurntable !== undefined) return scene.userData.mvTurntable;
+        scene.updateMatrixWorld(true);
+
+        let nodes = cfg.names.map((n) => scene.getObjectByName(n)).filter(Boolean);
+        if (!nodes.length) {
+            const matches = [];
+            scene.traverse((o) => {
+                if (o === scene || !cfg.pattern.test(o.name)) return;
+                if (cfg.exclude && cfg.exclude.test(o.name)) return;
+                // Children of a matched node already turn with it
+                if (matches.some((m) => this.isAncestor(m, o))) return;
+                matches.push(o);
+            });
+
+            const parts = matches
+                .map((node) => ({ node, box: new THREE.Box3().setFromObject(node) }))
+                .filter((part) => !part.box.isEmpty());
+
+            const under = ({ box }) => box.min.x <= 0 && box.max.x >= 0 && box.min.z <= 0 && box.max.z >= 0;
+            const main = new THREE.Box3();
+            parts.filter(under).forEach((part) => main.union(part.box));
+            nodes = parts.filter(({ box }) => {
+                const c = box.getCenter(new THREE.Vector3());
+                return c.x >= main.min.x && c.x <= main.max.x && c.z >= main.min.z && c.z <= main.max.z;
+            }).map((part) => part.node);
+        }
+
+        let turntable = null;
+        if (nodes.length) {
+            const box = new THREE.Box3();
+            nodes.forEach((node) => box.expandByObject(node));
+            const pivot = box.getCenter(new THREE.Vector3());
+            const up = new THREE.Vector3(0, 1, 0);
+            turntable = {
+                pivot,
+                parts: nodes.map((node) => this.makeRigPart(node, up, pivot, scene))
+            };
+            console.info('[ModelLoader] Turntable rig ready:', nodes.map((n) => n.name));
+        } else {
+            const names = [];
+            scene.traverse((o) => { if (o !== scene && o.name) names.push(o.name); });
+            console.info('[ModelLoader] No platform node found, the Rotation button is hidden. ' +
+                'Set turntable.names to one of these node names:', names.slice(0, 120));
+        }
+        scene.userData.mvTurntable = turntable;
+        return turntable;
+    }
+
+    // Turns the platform and the tank
+    applySpinPose() {
+        const radians = THREE.MathUtils.degToRad(this.spinAngle);
+        if (this.turntable) {
+            this.turntable.parts.forEach((part) => this.poseRigPart(part, radians));
+        }
+
+        const model = this.model;
+        if (!model || !model.userData.restPosition) return;
+        const { restPosition, restQuaternion } = model.userData;
+        model.position.copy(restPosition);
+        model.quaternion.copy(restQuaternion);
+        if (this.turntable && radians !== 0) {
+            const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), radians);
+            const pivot = this.turntable.pivot;
+            model.position.sub(pivot).applyQuaternion(q).add(pivot);
+            model.quaternion.premultiply(q);
+        }
+        model.updateMatrixWorld(true);
+    }
+
+    // Runs every frame
+    updateSpin(delta) {
+        if (!this.turntable) return;
+        const cfg = this.getActiveEnvironmentPreset().turntable;
+        if (!cfg) return;
+
+        const dt = Math.min(delta, 0.1);
+        const k = 1 - Math.exp(-dt * cfg.smoothing);
+        const previous = this.spinAngle;
+
+        if (this.spinReturning) {
+            this.spinAngle -= this.spinAngle * (1 - Math.exp(-dt * 8));
+            if (Math.abs(this.spinAngle) < 0.01) {
+                this.spinAngle = 0;
+                this.spinReturning = false;
+            }
+        } else {
+            const wanted = this.isRotating ? cfg.degreesPerSecond : 0;
+            this.spinSpeed += (wanted - this.spinSpeed) * k;
+            if (!this.isRotating && Math.abs(this.spinSpeed) < 0.01) this.spinSpeed = 0;
+            this.spinAngle = (this.spinAngle + this.spinSpeed * dt) % 360;
+        }
+
+        if (this.spinAngle !== previous) {
+            this.applySpinPose();
+            this.syncBoundingBoxes();
+        }
+    }
+
+    createRotateButton() {
+        if (!this.controlsContainer || this.rotateBtn) return;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'mv-btn mv-rotate-btn';
+        btn.innerHTML = '<i class="fas fa-rotate"></i>';
+        btn.setAttribute('aria-label', 'Toggle rotation');
+        btn.addEventListener('click', () => {
+            this.setRotating(!this.isRotating);
+            btn.blur();
+        });
+        // Sits right after the camera mode button
+        this.controlsContainer.insertBefore(btn, this.scaleBtn);
+        this.rotateBtn = btn;
+        this.updateRotateButton();
+    }
+
+    removeRotateButton() {
+        if (!this.rotateBtn) return;
+        this.rotateBtn.remove();
+        this.rotateBtn = null;
+    }
+
+    setRotating(on) {
+        this.isRotating = !!on && !!this.turntable;
+        if (this.isRotating) this.spinReturning = false;
+        this.updateRotateButton();
+    }
+
+    updateRotateButton() {
+        const btn = this.rotateBtn;
+        if (!btn) return;
+        btn.classList.toggle('active', this.isRotating);
+        btn.setAttribute('aria-pressed', String(this.isRotating));
+        btn.dataset.mvTip = `Rotation is ${this.isRotating ? 'ON' : 'OFF'}`;
     }
 
     // Turret and gun dial (bottom left)
@@ -2365,13 +2536,13 @@ class ModelLoader {
             const wasXray = this.xray;
             if (wasXray) this.toggleXRay();
 
-            // Keep the current spin so the swap isn't visible as a jump
-            next.rotation.copy(previous.rotation);
-
             this.scene.remove(previous);
             this.scene.add(next);
             this.model = next;
             this.currentQuality = quality;
+
+            // Keep the current spin so the swap isn't visible as a jump
+            this.applySpinPose();
 
             // Carry the current turret and gun pose over to the new model
             this.rig = this.setupTurretRig(next);
@@ -2568,6 +2739,10 @@ class ModelLoader {
         const minY = boxAfterScale.min.y;
         model.position.y -= minY;
 
+        // The turntable rotates from this pose
+        model.userData.restPosition = model.position.clone();
+        model.userData.restQuaternion = model.quaternion.clone();
+
         if (this.controls) {
             this.controls.target.set(0, model.position.y + 0.3, 0);
             // OrbitControls.update() would pull a free camera back to the orbit, so only run it in orbit mode
@@ -2748,12 +2923,12 @@ class ModelLoader {
             };
         }
 
-        // Reset model rotation
-        if (this.model) {
-            this.model.rotation.set(0, 0, 0);
-
-            // Update bounding box positions to match reset rotation
-            this.syncBoundingBoxes();
+        // Stop the turntable and turn it back to the start by the shortest way
+        if (this.turntable) {
+            this.setRotating(false);
+            this.spinSpeed = 0;
+            this.spinAngle = ((this.spinAngle % 360) + 540) % 360 - 180;
+            this.spinReturning = this.spinAngle !== 0;
         }
 
         // Bring the turret and gun back to their original pose
@@ -3516,6 +3691,9 @@ class ModelLoader {
 
         const delta = this.clock.getDelta();
 
+        // Turn the showroom platform and tank
+        this.updateSpin(delta);
+
         // Ease the turret and gun toward the dial
         this.updateRig(delta);
 
@@ -3714,6 +3892,7 @@ class ModelLoader {
                 );
                 dot.renderOrder = 1000;
                 dot.position.copy(part.node.parent.localToWorld(part.pivot.clone()));
+                dot.userData.part = part;
                 this.addDevHelper(dot);
             });
         }
@@ -3762,6 +3941,10 @@ class ModelLoader {
 
         // Keep boxes in step with turret, gun and reset movement
         d.meshHelpers.forEach(h => h.update());
+        d.helpers.forEach((h) => {
+            const part = h.userData.part;
+            if (part) h.position.copy(part.node.parent.localToWorld(part.pivot.clone()));
+        });
         if (d.selectedHelper) d.selectedHelper.update();
 
         d.frames++;
