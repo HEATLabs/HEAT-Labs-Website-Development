@@ -3865,12 +3865,6 @@ class ModelLoader {
         addAction('Log model tree', () => this.logModelTree());
         addAction('Log textures', () => this.logTextures());
         addAction('Copy report', () => this.copyDevText(d.output.textContent));
-        addAction('Copy camera', () => this.copyDevText(JSON.stringify({
-            mode: this.cameraMode,
-            fov: this.camera.fov,
-            position: this.camera.position.toArray().map(n => +n.toFixed(3)),
-            target: this.controls.target.toArray().map(n => +n.toFixed(3))
-        })));
         addAction('Reset dev', () => {
             this.devResetting = true;
             this.disableDevMode();
@@ -3978,7 +3972,7 @@ class ModelLoader {
         const action = (text) => buttons.find(b => b.textContent === text);
         const viewRow = panel.querySelector(':scope > label > select').parentElement;
         const sections = [...panel.querySelectorAll(':scope > details')];
-        const [lighting, rig, checker, compare, bookmarks, log, report] = sections;
+        const [lighting, rig, checker, compare, log, report] = sections;
 
         panel.classList.add('mv-dev-window');
         panel.setAttribute('role', 'dialog');
@@ -4034,10 +4028,6 @@ class ModelLoader {
         model.append(checker, compare);
         group(model, action('Log model tree'), action('Log textures'));
         model.append(log, report);
-
-        const camera = addPage('Camera');
-        camera.append(bookmarks);
-        group(camera, action('Copy camera'));
 
         sections.forEach((s) => {
             s.open = true;
@@ -4333,14 +4323,6 @@ class ModelLoader {
         const table = make('pre', compare);
         button(compare, 'Compare', () => { table.textContent = this.compareQualities(); });
 
-        // Camera bookmarks, kept in this browser so they work across tanks
-        const bookmarks = section('Camera bookmarks');
-        [1, 2, 3, 4].forEach((slot) => {
-            const row = make('div', bookmarks, { className: 'mv-dev-actions' });
-            button(row, `Save ${slot}`, () => this.saveBookmark(slot));
-            button(row, `Go ${slot}`, () => this.loadBookmark(slot));
-        });
-
         // Output of the log buttons
         const log = section('Log');
         d.logSection = log;
@@ -4419,43 +4401,6 @@ class ModelLoader {
         return ['Triangles', 'Textures', 'File size', 'Load time']
             .map((label, i) => `${label}: SD ${sd ? sd[i] : '-'} | HD ${hd ? hd[i] : '-'}`)
             .join('\n') + (hd ? '' : '\nSwitch to HD once to load it');
-    }
-
-    saveBookmark(slot) {
-        const target = this.cameraMode === 'free'
-            ? this.camera.getWorldDirection(new THREE.Vector3()).add(this.camera.position)
-            : this.controls.target;
-        try {
-            localStorage.setItem(`mv-dev-camera-${slot}`, JSON.stringify({
-                position: this.camera.position.toArray(), target: target.toArray(), fov: this.camera.fov
-            }));
-        } catch (error) {
-            console.warn('[ModelLoader] Could not save bookmark:', error);
-        }
-    }
-
-    loadBookmark(slot) {
-        let saved = null;
-        try {
-            saved = JSON.parse(localStorage.getItem(`mv-dev-camera-${slot}`));
-        } catch (error) {
-            console.warn('[ModelLoader] Could not read bookmark:', error);
-        }
-        if (!saved) return;
-        const position = new THREE.Vector3().fromArray(saved.position);
-        const target = new THREE.Vector3().fromArray(saved.target);
-        this.freeCam.fovTarget = saved.fov;
-        this.camera.fov = saved.fov;
-        this.camera.updateProjectionMatrix();
-        this.cameraAnim = null;
-        this.camera.position.copy(position);
-        this.camera.lookAt(target);
-        if (this.cameraMode === 'free') {
-            this.syncFreeCamFromCamera();
-        } else {
-            this.controls.enabled = true;
-            this.controls.target.copy(target);
-        }
     }
 
     createDevMaterials() {
