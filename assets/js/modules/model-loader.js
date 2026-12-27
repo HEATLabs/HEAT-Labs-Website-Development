@@ -2053,10 +2053,10 @@ class ModelLoader {
             background: this.scene.background
         };
 
-        // Dev helpers never belong in a screenshot
-        const hidden = [...(this.dev?.helpers || [])];
-        if (!withBackground) hidden.push(this.floor, this.shadowGround, this.activeEnvironmentScene);
+        // Dev helpers
+        const hidden = withBackground ? [] : [this.floor, this.shadowGround, this.activeEnvironmentScene];
         const wasVisible = hidden.map((o) => o?.visible);
+        let restoreDevView = null;
 
         try {
             hidden.forEach((o) => { if (o) o.visible = false; });
@@ -2075,6 +2075,8 @@ class ModelLoader {
             renderer.setPixelRatio(1);
             renderer.setSize(tileW, tileH, false);
 
+            restoreDevView = this.dev && this.applyDevView();
+
             for (let y = 0; y < tiles; y++) {
                 for (let x = 0; x < tiles; x++) {
                     camera.setViewOffset(width, height, x * tileW, y * tileH, tileW, tileH);
@@ -2083,6 +2085,7 @@ class ModelLoader {
                 }
             }
         } finally {
+            if (restoreDevView) restoreDevView();
             camera.clearViewOffset();
             camera.aspect = old.aspect;
             camera.fov = old.fov;
@@ -2092,7 +2095,9 @@ class ModelLoader {
             hidden.forEach((o, i) => { if (o) o.visible = wasVisible[i]; });
             renderer.setPixelRatio(old.pixelRatio);
             renderer.setSize(old.size.x, old.size.y, false);
+            const restoreScreenView = this.dev && this.applyDevView();
             renderer.render(this.scene, camera);
+            if (restoreScreenView) restoreScreenView();
         }
         return output;
     }
