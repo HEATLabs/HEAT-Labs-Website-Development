@@ -4104,6 +4104,13 @@ class ModelLoader {
         field('Shadow opacity', 0, 1, 0.01, () => d.edit.shadowOpacity ?? 0, v => { d.edit.shadowOpacity = v; });
 
         const copyRow = make('div', lighting, { className: 'mv-dev-actions' });
+        button(copyRow, 'Reset lights', () => {
+            // Fresh copy of the preset, which also refills the sliders
+            d.editEnv = null;
+            this.syncDevTools();
+            this.setFloorGlow(d.edit.floorGlow);
+            apply();
+        });
         button(copyRow, 'Copy lights', () => {
             const { lightScale, ambient, key, fill, shadowOpacity, floorGlow } = d.edit;
             this.copyDevText(this.formatPreset({ lightScale, ambient, key, fill, shadowOpacity, floorGlow }));
