@@ -1558,3 +1558,19 @@ body.mv-dev-popup-body {
 	margin: 4px 0;
 	user-select: text;
 }
+
+.mv-dev-panel details button.mv-check-item,
+.mv-dev-panel.mv-dev-window button.mv-check-item {
+	display: block;
+	width: 100%;
+	margin: 0 0 4px;
+	padding: 5px 8px;
+	text-align: left;
+	overflow-wrap: anywhere;
+}
+
+.mv-dev-panel details button.mv-check-item.is-selected,
+.mv-dev-panel.mv-dev-window button.mv-check-item.is-selected {
+	border-color: var(--accent-color);
+	color: var(--accent-color);
+}

@@ -4105,7 +4105,10 @@ class ModelLoader {
             d.points = [];
         }
         d.model = this.model;
-        if (modelChanged) this.renderModelReport();
+        if (modelChanged) {
+            d.checkList?.replaceChildren();
+            this.renderModelReport();
+        }
         const f = d.flags;
 
         this.model.updateMatrixWorld(true);
@@ -4315,8 +4318,8 @@ class ModelLoader {
 
         // Model checker
         const checker = section('Model checker');
-        const report = make('pre', checker);
-        button(checker, 'Check model', () => { report.textContent = this.checkModel().join('\n') || 'No problems found'; });
+        d.checkList = make('div', checker);
+        button(checker, 'Check model', () => this.renderModelCheck());
 
         // SD vs HD
         const compare = section('SD vs HD');
@@ -4365,24 +4368,75 @@ class ModelLoader {
     }
 
     checkModel() {
-        const warnings = [];
+        const problems = [];
+        const textures = new Map();
         this.model.traverse((o) => {
             if (!o.isMesh) return;
             const name = o.name || '(unnamed)';
-            if (!o.geometry.attributes.uv) warnings.push(`No UVs: ${name}`);
-            if (!o.geometry.attributes.normal) warnings.push(`No normals: ${name}`);
+            const add = (text) => problems.push({ text: `${text}: ${name}`, meshes: [o] });
+            if (!o.geometry.attributes.uv) add('No UVs');
+            if (!o.geometry.attributes.normal) add('No normals');
+            if (this.getMaterials(o).some(m => !m.name)) add('Unnamed or default material');
             this.getMaterials(o).forEach((m) => {
-                if (!m.name) warnings.push(`Unnamed or default material: ${name}`);
+                Object.values(m).forEach((t) => {
+                    if (!t || !t.isTexture || t === this.envMap) return;
+                    const entry = textures.get(t.source.uuid) || { texture: t, meshes: new Set() };
+                    entry.meshes.add(o);
+                    textures.set(t.source.uuid, entry);
+                });
             });
         });
-        this.getModelTextures().forEach((t) => {
-            const { width, height } = t.image || {};
+        textures.forEach(({ texture, meshes }) => {
+            const { width, height } = texture.image || {};
             if (!width) return;
-            const label = `${t.name || '(unnamed)'} ${width}x${height}`;
-            if (!THREE.MathUtils.isPowerOfTwo(width) || !THREE.MathUtils.isPowerOfTwo(height)) warnings.push(`Not power of two: ${label}`);
-            if (Math.max(width, height) > 2048) warnings.push(`Large texture: ${label}`);
+            const label = `${texture.name || '(unnamed)'} ${width}x${height}`;
+            const add = (text) => problems.push({ text: `${text}: ${label}`, meshes: [...meshes] });
+            if (!THREE.MathUtils.isPowerOfTwo(width) || !THREE.MathUtils.isPowerOfTwo(height)) add('Not power of two');
+            if (Math.max(width, height) > 2048) add('Large texture');
         });
-        return warnings;
+        return problems;
+    }
+
+    renderModelCheck() {
+        const d = this.dev;
+        const problems = this.checkModel();
+        if (!problems.length) {
+            d.checkList.textContent = 'No problems found';
+            return;
+        }
+        d.checkList.replaceChildren(...problems.map(({ text, meshes }) => {
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'mv-check-item';
+            row.textContent = meshes.length > 1 ? `${text} (${meshes.length} parts, click to cycle)` : text;
+            row.meshes = meshes;
+            row.addEventListener('click', () => {
+                // A texture can sit on several parts, so each click moves to the next one
+                this.selectDevMesh(meshes[(meshes.indexOf(d.selected) + 1) % meshes.length]);
+                row.blur();
+            });
+            return row;
+        }));
+        this.syncCheckRows();
+    }
+
+    syncCheckRows() {
+        const d = this.dev;
+        d.checkList?.querySelectorAll('.mv-check-item').forEach((row) => {
+            const on = row.meshes.includes(d.selected);
+            row.classList.toggle('is-selected', on);
+            row.setAttribute('aria-pressed', String(on));
+        });
+    }
+
+    // Same result as clicking the part in the viewer
+    selectDevMesh(mesh) {
+        const d = this.dev;
+        d.selected = mesh;
+        if (mesh) d.hidden.delete(mesh);
+        else d.isolate = false;
+        this.buildDevHelpers();
+        this.updateDevStats();
     }
 
     compareQualities() {
@@ -4641,8 +4695,8 @@ class ModelLoader {
             if (d.points.length === 2) d.points = [];
             d.points.push(hit.point.clone());
         } else {
-            d.selected = hit ? hit.object : null;
-            if (!d.selected) d.isolate = false;
+            this.selectDevMesh(hit ? hit.object : null);
+            return;
         }
         this.buildDevHelpers();
         this.updateDevStats();
@@ -4786,6 +4840,7 @@ class ModelLoader {
         }
         // textContent, so names from the GLB are never parsed as HTML
         d.output.textContent = lines.join('\n');
+        this.syncCheckRows();
     }
 }
 
