@@ -1175,6 +1175,7 @@ class ModelLoader {
 
         this.container.appendChild(controlsContainer);
         this.controlsContainer = controlsContainer;
+        this.createRotateButton();
 
         // Top right bar
         const topbar = document.createElement('div');
@@ -1518,13 +1519,13 @@ class ModelLoader {
         this.spinAngle = 0;
         this.applySpinPose();
         this.turntable = null;
-        this.removeRotateButton();
+        this.updateRotateButton();
 
         const cfg = this.getActiveEnvironmentPreset().turntable;
         if (!cfg || !this.activeEnvironmentScene) return;
 
         this.turntable = this.setupTurntable(this.activeEnvironmentScene, cfg);
-        if (this.turntable) this.createRotateButton();
+        this.updateRotateButton();
     }
 
     // Finds the platform nodes and prepares them to be rotated
@@ -1633,7 +1634,6 @@ class ModelLoader {
         btn.type = 'button';
         btn.className = 'mv-btn mv-rotate-btn';
         btn.innerHTML = '<i class="fas fa-rotate"></i>';
-        btn.setAttribute('aria-label', 'Toggle rotation');
         btn.addEventListener('click', () => {
             this.setRotating(!this.isRotating);
             btn.blur();
@@ -1642,12 +1642,6 @@ class ModelLoader {
         this.controlsContainer.insertBefore(btn, this.scaleBtn);
         this.rotateBtn = btn;
         this.updateRotateButton();
-    }
-
-    removeRotateButton() {
-        if (!this.rotateBtn) return;
-        this.rotateBtn.remove();
-        this.rotateBtn = null;
     }
 
     setRotating(on) {
@@ -1659,9 +1653,15 @@ class ModelLoader {
     updateRotateButton() {
         const btn = this.rotateBtn;
         if (!btn) return;
+        const available = !!this.turntable;
         btn.classList.toggle('active', this.isRotating);
         btn.setAttribute('aria-pressed', String(this.isRotating));
-        btn.dataset.mvTip = `Rotation is ${this.isRotating ? 'ON' : 'OFF'}`;
+        btn.setAttribute('aria-disabled', String(!available));
+        const tip = available
+            ? `Rotation is ${this.isRotating ? 'ON' : 'OFF'}`
+            : 'Rotation unavailable';
+        btn.dataset.mvTip = tip;
+        btn.setAttribute('aria-label', available ? 'Toggle rotation' : tip);
     }
 
     // Turret and gun dial (bottom left)

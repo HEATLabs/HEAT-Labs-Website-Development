@@ -161,6 +161,23 @@
 	transform: scale(0.88);
 }
 
+.mv-btn.mv-rotate-btn svg {
+	width: 1.15em;
+	height: 1.15em;
+}
+
+/* Disabled rotate button */
+.mv-btn.mv-rotate-btn[aria-disabled="true"] {
+	border-color: var(--border-color);
+	cursor: not-allowed;
+}
+
+.mv-btn.mv-rotate-btn[aria-disabled="true"] i,
+.mv-btn.mv-rotate-btn[aria-disabled="true"] svg {
+	opacity: 0.35;
+	transform: none;
+}
+
 /* X-Ray switched on */
 .mv-btn.active {
 	border-color: var(--accent-color);
