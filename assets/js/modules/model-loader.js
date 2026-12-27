@@ -589,9 +589,10 @@ class ModelLoader {
 
     // Orbit and free cam limits. Leaving underside mode pulls the camera back up on the next frame
     applyCameraLimits(allowUnderside) {
-        this.groundY = allowUnderside ? -Infinity : 0.1;
+        const under = allowUnderside || !!this.dev?.flags.hideFloor;
+        this.groundY = under ? -Infinity : 0.1;
         if (this.controls) {
-            this.controls.maxPolarAngle = allowUnderside ? Math.PI - 0.05 : Math.PI / 2 + 0.35;
+            this.controls.maxPolarAngle = under ? Math.PI - 0.05 : Math.PI / 2 + 0.35;
         }
     }
 
@@ -3732,6 +3733,11 @@ class ModelLoader {
     toggleDevMode() {
         if (!MV_DEV_MODE || !this.model) return;
         const on = !this.dev;
+        const desktop = window.matchMedia('(min-width: 769px) and (min-height: 501px)').matches;
+        if (on && desktop && !this.openDevPopup()) {
+            this.showDevBlocked();
+            return;
+        }
         if (on) this.enableDevMode();
         else this.disableDevMode();
         this.devBtn.classList.toggle('active', on);
@@ -3751,7 +3757,8 @@ class ModelLoader {
             ['modules', 'Show hidden modules', false],
             ['measure', 'Measure (click two points)', false],
             ['hdriBg', 'HDRI background', false],
-            ['graph', 'Frame time graph', false]
+            ['graph', 'Frame time graph', false],
+            ['hideFloor', 'Hide floor', false]
         ];
 
         const panel = document.createElement('div');
@@ -3787,6 +3794,7 @@ class ModelLoader {
             box.addEventListener('change', () => {
                 d.flags[key] = box.checked;
                 if (key === 'measure') d.points = [];
+                if (key === 'hideFloor') this.applyCameraLimits(this.getActiveEnvironmentPreset().allowUnderside);
                 if (key === 'hdriBg' && !box.checked) {
                     this.hdriConfig.showBackground = !!this.getActiveEnvironmentPreset().lighting.hdri.showBackground;
                     this.applyHDRIState(this.hdriActive);
@@ -3855,7 +3863,12 @@ class ModelLoader {
             position: this.camera.position.toArray().map(n => +n.toFixed(3)),
             target: this.controls.target.toArray().map(n => +n.toFixed(3))
         })));
-        addAction('Reset dev', () => { this.disableDevMode(); this.enableDevMode(); });
+        addAction('Reset dev', () => {
+            this.devResetting = true;
+            this.disableDevMode();
+            this.enableDevMode();
+            this.devResetting = false;
+        });
         panel.appendChild(actions);
 
         d.graph = document.createElement('canvas');
@@ -3881,6 +3894,150 @@ class ModelLoader {
 
         this.buildDevHelpers();
         this.updateDevStats();
+        if (this.devPopup) this.buildDevWindow();
+    }
+
+    showDevBlocked() {
+        if (!this.devError) {
+            this.devError = document.createElement('div');
+            this.devError.className = 'mv-dev-error';
+            this.devError.setAttribute('role', 'alert');
+            this.container.appendChild(this.devError);
+        }
+        const el = this.devError;
+        el.textContent = 'Pop-ups are blocked by your browser. Allow pop-ups for this site to use Dev Mode.';
+        void el.offsetWidth;
+        el.classList.add('is-open');
+        clearTimeout(this.devErrorTimer);
+        this.devErrorTimer = setTimeout(() => el.classList.remove('is-open'), 7000);
+    }
+
+    openDevPopup() {
+        if (this.devPopup && !this.devPopup.closed) return this.devPopup;
+        const popup = window.open('', 'mv-dev', 'popup,width=700,height=680');
+        if (!popup) return null;
+
+        const doc = popup.document;
+        doc.head.replaceChildren();
+        doc.body.replaceChildren();
+        doc.title = 'Dev mode';
+        document.querySelectorAll('link[rel="stylesheet"], style').forEach((node) => {
+            const copy = doc.importNode(node, true);
+            if (node.href) copy.href = node.href;
+            doc.head.appendChild(copy);
+        });
+        const syncTheme = () => {
+            [[document.documentElement, doc.documentElement], [document.body, doc.body]].forEach(([from, to]) => {
+                [...from.attributes].forEach(a => to.setAttribute(a.name, a.value));
+            });
+            doc.body.classList.add('mv-dev-popup-body');
+        };
+        syncTheme();
+        const themeWatch = new MutationObserver(syncTheme);
+        themeWatch.observe(document.documentElement, { attributes: true });
+        themeWatch.observe(document.body, { attributes: true });
+
+        const closeWithPage = () => popup.close();
+        window.addEventListener('pagehide', closeWithPage);
+        // Closing the window turns dev mode off
+        popup.addEventListener('pagehide', () => {
+            themeWatch.disconnect();
+            window.removeEventListener('pagehide', closeWithPage);
+            if (this.devPopup !== popup) return;
+            this.devPopup = null;
+            if (this.dev) this.toggleDevMode();
+        });
+
+        this.devPopup = popup;
+        this.devError?.classList.remove('is-open');
+        return popup;
+    }
+
+    closeDevPopup() {
+        const popup = this.devPopup;
+        this.devPopup = null;
+        if (popup) popup.close();
+    }
+
+    buildDevWindow() {
+        const d = this.dev;
+        const panel = d.panel;
+        const make = (tag, parent, className, props = {}) =>
+            parent.appendChild(Object.assign(document.createElement(tag), { className, ...props }));
+
+        const actions = panel.querySelector(':scope > .mv-dev-actions');
+        const buttons = [...actions.children];
+        const action = (text) => buttons.find(b => b.textContent === text);
+        const viewRow = panel.querySelector(':scope > label > select').parentElement;
+        const sections = [...panel.querySelectorAll(':scope > details')];
+        const [lighting, rig, checker, compare, bookmarks] = sections;
+
+        panel.classList.add('mv-dev-window');
+        panel.setAttribute('role', 'dialog');
+        panel.setAttribute('aria-label', 'Dev mode');
+
+        // Title bar
+        const head = make('div', panel, 'mv-devw-head');
+        make('i', head, 'fas fa-code');
+        make('span', head, 'mv-devw-title', { textContent: 'Dev mode' });
+        const headButton = (icon, label, fn) => {
+            const b = make('button', head, 'mv-devw-icon', { type: 'button', title: label });
+            b.setAttribute('aria-label', label);
+            make('i', b, `fas ${icon}`);
+            b.addEventListener('click', () => { fn(b); b.blur(); });
+            return b;
+        };
+        head.appendChild(action('Reset dev'));
+        actions.remove();
+        headButton('fa-times', 'Close dev mode', () => this.toggleDevMode());
+
+        const body = make('div', panel, 'mv-devw-body');
+        const main = make('div', body, 'mv-devw-main');
+        const tabs = make('div', main, 'mv-devw-tabs');
+        const pages = make('div', main, 'mv-devw-pages');
+        const side = make('div', body, 'mv-devw-side');
+        const list = [];
+        const show = (name) => {
+            this.devTab = name;
+            list.forEach(t => {
+                t.page.hidden = t.name !== name;
+                t.tab.classList.toggle('active', t.name === name);
+                t.tab.setAttribute('aria-pressed', String(t.name === name));
+            });
+        };
+        const addPage = (name) => {
+            const tab = make('button', tabs, 'mv-devw-tab', { type: 'button', textContent: name });
+            const page = make('div', pages, 'mv-devw-page');
+            tab.addEventListener('click', () => { show(name); tab.blur(); });
+            list.push({ name, tab, page });
+            return page;
+        };
+        const group = (parent, ...items) => make('div', parent, 'mv-dev-actions').append(...items);
+
+        const view = addPage('View');
+        make('div', view, 'mv-devw-toggles').append(...Object.values(d.boxes).map(box => box.parentElement));
+        view.append(viewRow, ...d.sliders.map(s => s.input.parentElement));
+        group(view, action('Hide selected'), action('Isolate selected'), action('Show all'));
+
+        addPage('Lighting').append(lighting);
+        addPage('Rig').append(rig);
+
+        const model = addPage('Model');
+        model.append(checker, compare);
+        group(model, action('Log model tree'), action('Log textures'));
+
+        const camera = addPage('Camera');
+        camera.append(bookmarks);
+        group(camera, action('Copy camera'));
+
+        sections.forEach((s) => {
+            s.open = true;
+            s.querySelector('summary').tabIndex = -1;
+        });
+        side.append(d.graph, d.output, action('Copy report'));
+        show(this.devTab || 'View');
+
+        this.devPopup.document.body.appendChild(panel);
     }
 
     disableDevMode() {
@@ -3898,6 +4055,8 @@ class ModelLoader {
         canvas.removeEventListener('pointerup', d.onUp);
         d.panel.remove();
         this.dev = null;
+        if (!this.devResetting) this.closeDevPopup();
+        this.applyCameraLimits(this.getActiveEnvironmentPreset().allowUnderside);
     }
 
     getMaterials(mesh) {
@@ -4300,8 +4459,11 @@ class ModelLoader {
     // Applies view modes and hiding for one draw
     applyDevView() {
         const d = this.dev;
-        if (!this.model || (d.view === 'off' && !d.flags.modules && !d.hidden.size && !d.isolate)) return null;
+        if (!this.model || (d.view === 'off' && !d.flags.modules && !d.flags.hideFloor && !d.hidden.size && !d.isolate)) return null;
         const changed = [];
+        const floor = d.flags.hideFloor ? [this.floor, this.shadowGround].filter(Boolean) : [];
+        const floorWas = floor.map(o => o.visible);
+        floor.forEach(o => { o.visible = false; });
         this.model.traverse((o) => {
             if (!o.isMesh) return;
             changed.push([o, o.material, o.visible]);
@@ -4312,15 +4474,19 @@ class ModelLoader {
                 else o.material = d.materials[d.view];
             }
         });
-        return () => changed.forEach(([o, material, visible]) => {
-            o.material = material;
-            o.visible = visible;
-        });
+        return () => {
+            floor.forEach((o, i) => { o.visible = floorWas[i]; });
+            changed.forEach(([o, material, visible]) => {
+                o.material = material;
+                o.visible = visible;
+            });
+        };
     }
 
     copyDevText(text) {
         const fallback = () => console.log(text);
-        if (navigator.clipboard) navigator.clipboard.writeText(text).catch(fallback);
+        const { clipboard } = this.dev?.panel.ownerDocument.defaultView?.navigator || navigator;
+        if (clipboard) clipboard.writeText(text).catch(fallback);
         else fallback();
     }
 

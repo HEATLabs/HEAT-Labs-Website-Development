@@ -1163,3 +1163,311 @@
 	border-radius: 6px;
 	cursor: pointer;
 }
+
+/* Dev mode pop-up window */
+.mv-dev-panel.mv-dev-window {
+	position: static;
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	height: 100vh;
+	max-height: none;
+	min-height: 0;
+	padding: 0;
+	overflow: hidden;
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	font-family: var(--font-body);
+	font-size: 12px;
+	line-height: 1.45;
+}
+
+.mv-devw-head {
+	display: flex;
+	flex-shrink: 0;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 10px 8px 14px;
+	border-bottom: 1px solid var(--border-color);
+	background: var(--bg-tertiary);
+	user-select: none;
+}
+
+.mv-devw-head > i {
+	color: var(--accent-color);
+}
+
+.mv-devw-title {
+	flex: 1;
+	font-size: 14px;
+	font-weight: 700;
+}
+
+.mv-devw-body {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+}
+
+.mv-devw-main {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.mv-devw-tabs {
+	display: flex;
+	flex-shrink: 0;
+	gap: 4px;
+	padding: 8px;
+	border-bottom: 1px solid var(--border-color);
+}
+
+.mv-devw-pages,
+.mv-devw-side {
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+
+.mv-devw-pages {
+	flex: 1;
+	padding: 12px;
+}
+
+.mv-devw-page[hidden] {
+	display: none;
+}
+
+.mv-devw-side {
+	display: flex;
+	flex-direction: column;
+	flex-shrink: 0;
+	width: 235px;
+	padding: 12px;
+	border-left: 1px solid var(--border-color);
+}
+
+/* Buttons */
+.mv-dev-panel.mv-dev-window button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-height: 30px;
+	margin: 0;
+	padding: 5px 11px;
+	border: 1px solid var(--border-color);
+	border-radius: 8px;
+	background: var(--header-bg);
+	color: var(--text-primary);
+	font-family: var(--font-body);
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.2;
+	cursor: pointer;
+	transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+}
+
+.mv-dev-panel.mv-dev-window button:hover {
+	border-color: var(--accent-color);
+	color: var(--accent-color);
+}
+
+.mv-dev-panel.mv-dev-window button:focus-visible,
+.mv-dev-window input:focus-visible,
+.mv-dev-window select:focus-visible {
+	outline: 2px solid var(--accent-color);
+	outline-offset: 2px;
+}
+
+.mv-dev-panel.mv-dev-window .mv-devw-tab {
+	flex: 1;
+	padding: 5px 4px;
+	border-color: transparent;
+	background: transparent;
+	color: var(--text-secondary);
+}
+
+.mv-dev-panel.mv-dev-window .mv-devw-tab.active {
+	border-color: var(--accent-color);
+	background: var(--accent-color);
+	color: #fff;
+}
+
+.mv-dev-panel.mv-dev-window .mv-devw-icon {
+	width: 30px;
+	padding: 0;
+}
+
+/* Form rows */
+.mv-dev-panel.mv-dev-window label {
+	min-height: 28px;
+	margin: 0;
+	gap: 8px;
+}
+
+.mv-dev-panel.mv-dev-window label:has(input[type="range"]) {
+	display: grid;
+	grid-template-columns: 110px minmax(0, 1fr) 48px;
+}
+
+.mv-dev-window label span {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+.mv-devw-toggles {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	column-gap: 12px;
+	margin-bottom: 10px;
+	padding-bottom: 10px;
+	border-bottom: 1px solid var(--border-color);
+}
+
+/* Checkboxes switches */
+.mv-dev-window input[type="checkbox"] {
+	appearance: none;
+	position: relative;
+	flex-shrink: 0;
+	width: 28px;
+	height: 16px;
+	margin: 0;
+	border: 1px solid var(--border-color);
+	border-radius: 8px;
+	background: var(--bg-tertiary);
+	cursor: pointer;
+}
+
+.mv-dev-window input[type="checkbox"]::after {
+	content: "";
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 10px;
+	height: 10px;
+	border-radius: 50%;
+	background: var(--text-secondary);
+	transition: transform 0.15s ease;
+}
+
+.mv-dev-window input[type="checkbox"]:checked {
+	border-color: var(--accent-color);
+	background: var(--accent-color);
+}
+
+.mv-dev-window input[type="checkbox"]:checked::after {
+	background: #fff;
+	transform: translateX(12px);
+}
+
+.mv-dev-window input[type="range"] {
+	accent-color: var(--accent-color);
+	cursor: pointer;
+}
+
+.mv-dev-panel.mv-dev-window select {
+	flex: 1;
+	padding: 5px 8px;
+	border-radius: 8px;
+}
+
+/* Sections */
+.mv-dev-panel.mv-dev-window details {
+	margin: 0 0 14px;
+}
+
+.mv-dev-panel.mv-dev-window summary {
+	margin-bottom: 8px;
+	font-size: 13px;
+	list-style: none;
+	cursor: default;
+	pointer-events: none;
+}
+
+.mv-dev-window summary::-webkit-details-marker {
+	display: none;
+}
+
+.mv-dev-window details strong {
+	display: block;
+	margin: 12px 0 4px;
+	color: var(--accent-color);
+	font-size: 11px;
+}
+
+.mv-dev-panel.mv-dev-window pre:empty {
+	display: none;
+}
+
+.mv-dev-panel.mv-dev-window .mv-devw-side pre {
+	margin: 0 0 12px;
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+}
+
+.mv-dev-window .mv-devw-side .mv-dev-graph {
+	flex-shrink: 0;
+	margin: 0 0 10px;
+}
+
+.mv-dev-panel.mv-dev-window .mv-devw-side button {
+	flex-shrink: 0;
+	margin-top: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.mv-dev-panel.mv-dev-window button,
+	.mv-dev-window input[type="checkbox"]::after {
+		transition: none;
+	}
+}
+
+body.mv-dev-popup-body {
+	min-height: 0 !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	overflow: hidden !important;
+	background: var(--card-bg) !important;
+	color: var(--text-primary);
+}
+
+/* Pop-ups blocked message */
+.mv-dev-error {
+	position: absolute;
+	left: 50%;
+	bottom: 18px;
+	z-index: 12;
+	box-sizing: border-box;
+	width: max-content;
+	max-width: min(320px, calc(100% - 32px));
+	padding: 6px 10px;
+	border-radius: 8px;
+	border: 1px solid var(--border-color);
+	background: var(--card-bg);
+	color: var(--text-primary);
+	box-shadow: var(--shadow-lg);
+	font-family: var(--font-body);
+	font-size: 11px;
+	font-weight: 400;
+	line-height: 1.4;
+	text-align: center;
+	pointer-events: none;
+	opacity: 0;
+	visibility: hidden;
+	transform: translate(-50%, 4px);
+	transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s;
+}
+
+.mv-dev-error.is-open {
+	opacity: 1;
+	visibility: visible;
+	transform: translate(-50%, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.mv-dev-error {
+		transition: none;
+	}
+}
