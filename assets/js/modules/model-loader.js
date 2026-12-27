@@ -4166,7 +4166,7 @@ class ModelLoader {
 
     // Object entries as they are written inside environmentPresets, colors in hex
     formatPreset(block) {
-        return JSON.stringify(block, (k, v) =>
+        return JSON.stringify(block, (k, v) => k === 'url' ? undefined :
             k === 'color' && typeof v === 'number' ? '0x' + v.toString(16).padStart(6, '0') : v, 4)
             .replace(/"(0x[0-9a-f]{6})"/g, '$1')
             .slice(2, -2)
@@ -4320,15 +4320,21 @@ class ModelLoader {
         else fallback();
     }
 
-    getModelTextures() {
-        const textures = new Set();
-        this.model.traverse((o) => {
+    // Counted by source image
+    getModelTextures(root = this.model) {
+        const textures = new Map();
+        root.traverse((o) => {
             if (!o.isMesh) return;
             this.getMaterials(o).forEach((m) => {
-                Object.values(m).forEach(v => { if (v && v.isTexture && v !== this.envMap) textures.add(v); });
+                Object.values(m).forEach(v => { if (v && v.isTexture && v !== this.envMap) textures.set(v.source.uuid, v); });
             });
         });
-        return [...textures];
+        return [...textures.values()];
+    }
+
+    getTextureMemory(root) {
+        return (this.getModelTextures(root).reduce((sum, t) =>
+            sum + (t.image?.width || 0) * (t.image?.height || 0) * 4 * 4 / 3, 0) / 1048576).toFixed(0);
     }
 
     logTextures() {
@@ -4415,7 +4421,6 @@ class ModelLoader {
 
     getModelStats(model) {
         const materials = new Set();
-        const textures = new Set();
         let meshes = 0, vertices = 0, triangles = 0;
         model.traverse((o) => {
             if (!o.isMesh) return;
@@ -4423,12 +4428,9 @@ class ModelLoader {
             const pos = o.geometry.attributes.position;
             vertices += pos.count;
             triangles += (o.geometry.index ? o.geometry.index.count : pos.count) / 3;
-            this.getMaterials(o).forEach((m) => {
-                materials.add(m);
-                Object.values(m).forEach(v => { if (v && v.isTexture && v !== this.envMap) textures.add(v); });
-            });
+            this.getMaterials(o).forEach(m => materials.add(m));
         });
-        return { meshes, vertices, triangles, materials: materials.size, textures: textures.size };
+        return { meshes, vertices, triangles, materials: materials.size, textures: this.getModelTextures(model).length };
     }
 
     updateDevStats() {
@@ -4450,8 +4452,7 @@ class ModelLoader {
         const lines = [
             'PERFORMANCE',
             `FPS ${d.fps.toFixed(0)} (${d.fps ? (1000 / d.fps).toFixed(1) : '-'} ms)`,
-            `Draw calls ${info.render.calls}, triangles ${num(info.render.triangles)}`,
-            `GPU geometries ${info.memory.geometries}, textures ${info.memory.textures}`,
+            `Draw calls ${info.render.calls} (whole scene)`,
             `Shader programs ${info.programs ? info.programs.length : '-'}`,
             performance.memory ? `JS heap ${(performance.memory.usedJSHeapSize / 1048576).toFixed(0)} MB` : 'JS heap n/a',
             '',
@@ -4459,10 +4460,10 @@ class ModelLoader {
             `Tank ID ${this.tankId}, ${this.currentQuality.toUpperCase()}`,
             `Meshes ${s.meshes}, materials ${s.materials}, textures ${s.textures}`,
             `Vertices ${num(s.vertices)}, triangles ${num(s.triangles)}`,
+            `Texture memory about ${this.getTextureMemory(this.model)} MB`,
             `Size ${vec(size)}`,
             `Scale ${this.model.scale.x.toFixed(4)}`,
             `Load ${this.loadTimes[url] ? (this.loadTimes[url] / 1000).toFixed(2) + ' s' : 'n/a'}, ${bytes ? (bytes / 1048576).toFixed(2) + ' MB' : 'size n/a'}`,
-            `${url}`,
             '',
             'CAMERA',
             `Mode ${this.cameraMode}, FOV ${this.camera.fov}`,
@@ -4481,10 +4482,23 @@ class ModelLoader {
             `GPU ${gpu ? gl.getParameter(gpu.UNMASKED_RENDERER_WEBGL) : 'n/a'}`,
             '',
             `Hidden meshes ${d.hidden.size}${d.isolate ? ', isolating selection' : ''}`,
-            `Texture memory about ${(this.getModelTextures().reduce((sum, t) =>
-                sum + (t.image?.width || 0) * (t.image?.height || 0) * 4 * 4 / 3, 0) / 1048576).toFixed(0)} MB`,
             ''
         ];
+        const scenery = this.activeEnvironmentScene;
+        if (scenery) {
+            const e = this.getModelStats(scenery);
+            const path = this.getActiveEnvironmentPreset().scene?.url;
+            const file = path && performance.getEntriesByName(new URL(path, location.href).href).pop();
+            const fileBytes = file ? file.encodedBodySize || file.transferSize : 0;
+            // Goes straight after the tank's own block
+            lines.splice(lines.indexOf('CAMERA'), 0,
+                'EXHIBITION MODEL',
+                `Meshes ${e.meshes}, materials ${e.materials}, textures ${e.textures}`,
+                `Vertices ${num(e.vertices)}, triangles ${num(e.triangles)}`,
+                `Texture memory about ${this.getTextureMemory(scenery)} MB`,
+                `File ${fileBytes ? (fileBytes / 1048576).toFixed(2) + ' MB' : 'size n/a'}`,
+                '');
+        }
         if (d.flags.measure) {
             let result = 'click two points';
             if (d.points.length === 2) {
