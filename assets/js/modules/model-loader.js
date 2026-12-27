@@ -3978,7 +3978,7 @@ class ModelLoader {
         const action = (text) => buttons.find(b => b.textContent === text);
         const viewRow = panel.querySelector(':scope > label > select').parentElement;
         const sections = [...panel.querySelectorAll(':scope > details')];
-        const [lighting, rig, checker, compare, bookmarks] = sections;
+        const [lighting, rig, checker, compare, bookmarks, log, report] = sections;
 
         panel.classList.add('mv-dev-window');
         panel.setAttribute('role', 'dialog');
@@ -4033,6 +4033,7 @@ class ModelLoader {
         const model = addPage('Model');
         model.append(checker, compare);
         group(model, action('Log model tree'), action('Log textures'));
+        model.append(log, report);
 
         const camera = addPage('Camera');
         camera.append(bookmarks);
@@ -4043,6 +4044,7 @@ class ModelLoader {
             s.querySelector('summary').tabIndex = -1;
         });
         side.append(d.graph, d.output, action('Copy report'));
+        d.showTab = show;
         show(this.devTab || 'View');
 
         this.devPopup.document.body.appendChild(panel);
@@ -4105,13 +4107,15 @@ class ModelLoader {
     buildDevHelpers() {
         const d = this.dev;
         this.clearDevHelpers();
-        if (d.model !== this.model) {
+        const modelChanged = d.model !== this.model;
+        if (modelChanged) {
             d.selected = null;
             d.hidden.clear();
             d.isolate = false;
             d.points = [];
         }
         d.model = this.model;
+        if (modelChanged) this.renderModelReport();
         const f = d.flags;
 
         this.model.updateMatrixWorld(true);
@@ -4336,6 +4340,28 @@ class ModelLoader {
             button(row, `Save ${slot}`, () => this.saveBookmark(slot));
             button(row, `Go ${slot}`, () => this.loadBookmark(slot));
         });
+
+        // Output of the log buttons
+        const log = section('Log');
+        d.logSection = log;
+        d.logBox = make('pre', log, { className: 'mv-dev-log' });
+        const logRow = make('div', log, { className: 'mv-dev-actions' });
+        button(logRow, 'Copy log', () => this.copyDevText(d.logBox.textContent));
+        button(logRow, 'Clear log', () => { d.logBox.textContent = ''; });
+
+        // Every mesh of the model and the textures on it
+        const reportSection = section('Model report');
+        const reportRow = make('div', reportSection, { className: 'mv-dev-actions' });
+        button(reportRow, 'Refresh report', () => this.renderModelReport());
+        button(reportRow, 'Copy model report', () => this.copyDevText(this.formatModelReport()));
+        const filter = make('input', reportSection, {
+            type: 'search', className: 'mv-report-filter', placeholder: 'Filter by part, material or texture'
+        });
+        filter.setAttribute('aria-label', 'Filter model report');
+        filter.addEventListener('input', () => this.filterModelReport());
+        d.reportFilter = filter;
+        d.reportSummary = make('div', reportSection, { className: 'mv-report-summary' });
+        d.reportList = make('div', reportSection);
     }
 
     // Object entries as they are written inside environmentPresets, colors in hex
@@ -4492,7 +4518,7 @@ class ModelLoader {
     }
 
     copyDevText(text) {
-        const fallback = () => console.log(text);
+        const fallback = () => this.devLog('Copy failed, select the text here', text);
         const { clipboard } = this.dev?.panel.ownerDocument.defaultView?.navigator || navigator;
         if (clipboard) clipboard.writeText(text).catch(fallback);
         else fallback();
@@ -4515,13 +4541,127 @@ class ModelLoader {
             sum + (t.image?.width || 0) * (t.image?.height || 0) * 4 * 4 / 3, 0) / 1048576).toFixed(0);
     }
 
+    // Adds an entry to the Log box in the dev menu
+    devLog(title, text) {
+        const d = this.dev;
+        if (!d?.logBox) return;
+        const start = d.logBox.textContent.length;
+        const time = new Date().toLocaleTimeString('en-GB');
+        d.logBox.textContent += `${start ? '\n\n' : ''}[${time}] ${title}\n${text}`;
+        d.logSection.open = true;
+        d.showTab?.('Model');
+        // Show the top of the new entry
+        const ratio = start / d.logBox.textContent.length;
+        d.logBox.scrollTop = ratio * d.logBox.scrollHeight;
+        d.logBox.scrollIntoView({ block: 'nearest' });
+    }
+
     logTextures() {
-        console.table(this.getModelTextures().map(t => ({
-            name: t.name || '(unnamed)',
-            width: t.image?.width,
-            height: t.image?.height,
-            anisotropy: t.anisotropy
-        })));
+        const { textures } = this.getModelReport();
+        const lines = textures.map(t =>
+            `#${t.id} ${t.name}  ${t.size}  anisotropy ${t.anisotropy}\n    used on: ${[...t.usedOn].join(', ')}`);
+        this.devLog(`Textures (${textures.length})`, lines.join('\n') || 'No textures');
+    }
+
+    // Collects every mesh, its materials and the textures in each material slot
+    getModelReport(root = this.model) {
+        const textures = new Map();
+        const parts = [];
+        root.traverse((o) => {
+            if (!o.isMesh) return;
+            const name = o.name || '(unnamed)';
+            const path = [];
+            for (let p = o.parent; p && p !== root; p = p.parent) path.unshift(p.name || '(unnamed)');
+            const pos = o.geometry.attributes.position;
+
+            const materials = this.getMaterials(o).map((m) => {
+                const slots = [];
+                Object.entries(m).forEach(([slot, v]) => {
+                    if (!v || !v.isTexture || v === this.envMap) return;
+                    // Textures sharing one image get the same number
+                    let info = textures.get(v.source.uuid);
+                    if (!info) {
+                        const file = v.image?.src?.startsWith('http') ? v.image.src.split('/').pop() : '';
+                        const { width, height } = v.image || {};
+                        info = {
+                            id: textures.size + 1,
+                            name: v.name || file || '(unnamed)',
+                            size: width ? `${width}x${height}` : 'size n/a',
+                            anisotropy: v.anisotropy,
+                            usedOn: new Set()
+                        };
+                        textures.set(v.source.uuid, info);
+                    }
+                    info.usedOn.add(name);
+                    slots.push({ slot, texture: info });
+                });
+                return { name: m.name || '(unnamed)', type: m.type, slots };
+            });
+
+            parts.push({
+                name,
+                path: path.join(' / ') || '(model root)',
+                triangles: Math.round((o.geometry.index ? o.geometry.index.count : pos.count) / 3),
+                vertices: pos.count,
+                module: this.isModuleMesh(o),
+                materials
+            });
+        });
+        return { parts, textures: [...textures.values()] };
+    }
+
+    // One part as text lines, used on screen and in the copied report
+    describeReportPart(part) {
+        const lines = [
+            `Parent: ${part.path}`,
+            `Triangles: ${part.triangles.toLocaleString('en-US')}, vertices: ${part.vertices.toLocaleString('en-US')}`
+        ];
+        part.materials.forEach((m) => {
+            lines.push(`Material: ${m.name} (${m.type})`);
+            m.slots.forEach(({ slot, texture }) =>
+                lines.push(`    ${slot}: #${texture.id} ${texture.name}, ${texture.size}`));
+            if (!m.slots.length) lines.push('    no textures');
+        });
+        return lines.join('\n');
+    }
+
+    renderModelReport() {
+        const d = this.dev;
+        if (!d?.reportList || !this.model) return;
+        const { parts, textures } = this.getModelReport();
+        d.reportSummary.textContent = `Tank ID ${this.tankId}, ${this.currentQuality.toUpperCase()}: ` +
+            `${parts.length} parts, ${textures.length} textures`;
+
+        // textContent only, so names from the GLB are never parsed as HTML
+        d.reportList.replaceChildren(...parts.map((part) => {
+            const item = document.createElement('details');
+            item.className = 'mv-report-item';
+            const summary = document.createElement('summary');
+            const count = new Set(part.materials.flatMap(m => m.slots.map(s => s.texture.id))).size;
+            summary.textContent = `${part.name}${part.module ? ' [module]' : ''} (${count} tex)`;
+            const body = document.createElement('pre');
+            body.textContent = this.describeReportPart(part);
+            item.append(summary, body);
+            return item;
+        }));
+        this.filterModelReport();
+    }
+
+    filterModelReport() {
+        const d = this.dev;
+        const query = d.reportFilter.value.trim().toLowerCase();
+        [...d.reportList.children].forEach((item) => {
+            item.hidden = !item.textContent.toLowerCase().includes(query);
+        });
+    }
+
+    formatModelReport() {
+        const { parts, textures } = this.getModelReport();
+        return [
+            `Model report: tank ${this.tankId}, ${this.currentQuality.toUpperCase()}`,
+            `${parts.length} parts, ${textures.length} textures`,
+            ...parts.map(p => `\n${p.name}${p.module ? ' [module]' : ''}\n${this.describeReportPart(p)}`)
+        ].join('\n');
     }
 
     drawDevGraph(delta) {
@@ -4570,8 +4710,7 @@ class ModelLoader {
             o.children.forEach(c => walk(c, depth + 1));
         };
         walk(this.model, 0);
-        console.log(lines.join('\n'));
-        console.log('[ModelLoader] instance:', this);
+        this.devLog('Model tree', lines.join('\n'));
     }
 
     devFrame(delta) {

@@ -1488,3 +1488,73 @@ body.mv-dev-popup-body {
 		transition: none;
 	}
 }
+
+/* Model log */
+.mv-dev-panel pre.mv-dev-log {
+	max-height: 220px;
+	overflow: auto;
+	white-space: pre;
+	overflow-wrap: normal;
+	user-select: text;
+}
+
+.mv-dev-log:empty::before {
+	content: "Nothing logged yet. Use Log model tree or Log textures.";
+	white-space: normal;
+}
+
+.mv-dev-panel.mv-dev-window pre.mv-dev-log {
+	display: block;
+	padding: 8px;
+	border: 1px solid var(--border-color);
+	border-radius: 8px;
+	background: var(--bg-tertiary);
+	font: 11px/1.5 ui-monospace, Consolas, monospace;
+}
+
+.mv-report-filter {
+	box-sizing: border-box;
+	width: 100%;
+	margin: 8px 0;
+	padding: 5px 8px;
+	border: 1px solid var(--border-color);
+	border-radius: 8px;
+	background: var(--bg-tertiary);
+	color: inherit;
+	font: inherit;
+}
+
+.mv-report-summary {
+	margin-bottom: 4px;
+	font-weight: 700;
+}
+
+.mv-dev-panel.mv-dev-window details.mv-report-item,
+.mv-dev-panel details.mv-report-item {
+	margin: 0;
+	padding: 4px 0;
+	border-bottom: 1px solid var(--border-color);
+}
+
+.mv-report-item[hidden] {
+	display: none;
+}
+
+.mv-dev-panel.mv-dev-window .mv-report-item summary {
+	margin: 0;
+	font-size: 12px;
+	font-weight: 600;
+	list-style: disclosure-closed inside;
+	cursor: pointer;
+	pointer-events: auto;
+	overflow-wrap: anywhere;
+}
+
+.mv-dev-panel.mv-dev-window .mv-report-item[open] summary {
+	list-style-type: disclosure-open;
+}
+
+.mv-dev-panel .mv-report-item pre {
+	margin: 4px 0;
+	user-select: text;
+}
