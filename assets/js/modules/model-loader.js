@@ -4184,14 +4184,12 @@ class ModelLoader {
 
     checkModel() {
         const warnings = [];
-        const modules = new Set(['engine', 'fuel', 'crew', 'ammo']);
         this.model.traverse((o) => {
             if (!o.isMesh) return;
             const name = o.name || '(unnamed)';
             if (!o.geometry.attributes.uv) warnings.push(`No UVs: ${name}`);
             if (!o.geometry.attributes.normal) warnings.push(`No normals: ${name}`);
             this.getMaterials(o).forEach((m) => {
-                modules.delete(m.name);
                 if (!m.name) warnings.push(`Unnamed or default material: ${name}`);
             });
         });
@@ -4202,7 +4200,6 @@ class ModelLoader {
             if (!THREE.MathUtils.isPowerOfTwo(width) || !THREE.MathUtils.isPowerOfTwo(height)) warnings.push(`Not power of two: ${label}`);
             if (Math.max(width, height) > 2048) warnings.push(`Large texture: ${label}`);
         });
-        modules.forEach(m => warnings.push(`Missing module material: ${m}`));
         return warnings;
     }
 
