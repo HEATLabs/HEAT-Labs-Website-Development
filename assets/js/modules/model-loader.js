@@ -1956,9 +1956,12 @@ class ModelLoader {
             if (!blob) throw new Error('The browser could not create an image this large');
 
             const name = (this.modelPath || 'tank').split('/').pop().replace(/(_[sh]d)?\.glb.*$/i, '');
+            const now = new Date();
+            const pad = (n) => String(n).padStart(2, '0');
+            const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
             const link = document.createElement('a');
             link.href = URL.createObjectURL(blob);
-            link.download = `${name}_${resolution}${background ? '' : '_transparent'}.png`;
+            link.download = `${name}_${stamp}.png`;
             document.body.appendChild(link);
             link.click();
             link.remove();
