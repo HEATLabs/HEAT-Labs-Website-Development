@@ -766,23 +766,11 @@ function populateTankGallery(gallery) {
     // Clear existing content
     galleryContainer.innerHTML = '';
 
-    // Labels for the standard views, any extra image gets "Image N"
-    const viewLabels = {
-        image_1: 'Front View',
-        image_2: 'Rear View',
-        image_3: 'Left Side View',
-        image_4: 'Top View',
-        image_5: 'Right Side View'
-    };
-
     // Read every image_N entry from the JSON, in numeric order
     const views = Object.keys(gallery || {})
         .filter(key => /^image_\d+$/.test(key))
         .sort((a, b) => Number(a.slice(6)) - Number(b.slice(6)))
-        .map(key => ({
-            key,
-            label: viewLabels[key] || `Image ${key.slice(6)}`
-        }));
+        .map(key => ({ key }));
 
     // Filter out views that have placeholder or missing images
     const availableViews = views.filter(view => {
@@ -819,7 +807,7 @@ function populateTankGallery(gallery) {
 
         const img = document.createElement('img');
         img.src = imageUrl;
-        img.alt = view.label;
+        img.alt = 'Gallery image';
         img.loading = 'lazy';
 
         // Add error handling for broken images
@@ -2588,7 +2576,7 @@ function initializeImageGallery() {
             galleryImages.push({
                 src: thumbnail.href || img.src,
                 alt: img.alt,
-                caption: img.alt
+                caption: ''
             });
         }
     });
@@ -2603,7 +2591,7 @@ function initializeImageGallery() {
                 galleryImages.push({
                     src: parentLink.href,
                     alt: img.alt,
-                    caption: img.alt
+                    caption: ''
                 });
             }
         }
@@ -2622,6 +2610,8 @@ function initializeImageGallery() {
         if (index < 0 || index >= galleryImages.length) return;
 
         currentImageIndex = index;
+        // Build thumbnails only when the gallery opens, so page load stays light
+        createThumbnails();
         galleryModal.classList.add('active');
         updateGalleryImage();
         document.body.style.overflow = 'hidden';
@@ -2633,6 +2623,8 @@ function initializeImageGallery() {
         galleryMainImage.src = currentImage.src;
         galleryMainImage.alt = currentImage.alt;
         galleryImageCaption.textContent = currentImage.caption;
+        // Hide the caption bar when there is no caption
+        galleryImageCaption.style.display = currentImage.caption.trim() ? '' : 'none';
 
         // Update active thumbnail
         document.querySelectorAll('.gallery-thumbnail-item').forEach((thumb, idx) => {
@@ -2673,6 +2665,7 @@ function initializeImageGallery() {
             if (index === currentImageIndex) thumbItem.classList.add('active');
 
             const thumbImg = document.createElement('img');
+            thumbImg.loading = 'lazy';
             thumbImg.src = img.src;
             thumbImg.alt = img.alt;
 
@@ -2685,9 +2678,6 @@ function initializeImageGallery() {
             galleryThumbnailsContainer.appendChild(thumbItem);
         });
     }
-
-    // Initialize thumbnails
-    createThumbnails();
 
     // Set up click handlers for all gallery images
     document.querySelectorAll('.map-image img, #tankGalleryContainer .gallery-thumbnail, .sidebar-card .gallery-thumbnail').forEach((element, index) => {
