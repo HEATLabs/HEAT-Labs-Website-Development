@@ -23,6 +23,8 @@ class ModelLoader {
         this.isSwitchingQuality = false;
         this.modelCache = { sd: null, hd: null };
         this.localModel = null;
+        this.swapModel = null;
+        this.baseQuality = 'sd';
         this.qualityOptions = [
             {
                 id: 'sd',
@@ -2481,7 +2483,7 @@ class ModelLoader {
 
         // The trigger shows the option that is currently displayed
         const current = this.qualityOptions.find((opt) => opt.id === this.currentQuality);
-        this.qualityTriggerLabel.textContent = current ? current.name : 'Local Model';
+        this.qualityTriggerLabel.textContent = current ? current.name : this.currentQuality === 'swap' ? 'Turret Swap' : 'Local Model';
 
         this.qualityOptions.forEach((opt) => {
             const item = this.qualityItems[opt.id];
@@ -2548,6 +2550,7 @@ class ModelLoader {
         this.scene.add(next);
         this.model = next;
         this.currentQuality = quality;
+        if (quality === 'sd' || quality === 'hd') this.baseQuality = quality;
 
         // Keep the current spin so the swap isn't visible as a jump
         this.applySpinPose();
@@ -2565,7 +2568,14 @@ class ModelLoader {
     }
 
     // Previews a GLB from disk
-    async loadLocalModel(file) {
+    async parseLocalFile(file) {
+        const buffer = await file.arrayBuffer();
+        const glb = await new Promise((resolve, reject) => this.gltfLoader.parse(buffer, '', resolve, reject));
+        return glb.scene;
+    }
+
+    // Shows the loading overlay around a local file job and reports failures
+    async runLocalJob(file, job) {
         if (this.isSwitchingQuality || this.isSwitchingEnvironment || this.isCapturing || !this.model) return;
 
         this.isSwitchingQuality = true;
@@ -2577,14 +2587,8 @@ class ModelLoader {
             await this.waitForOverlay();
 
             const start = performance.now();
-            const buffer = await file.arrayBuffer();
-            const glb = await new Promise((resolve, reject) => this.gltfLoader.parse(buffer, '', resolve, reject));
+            await job();
             this.loadTimes.local = performance.now() - start;
-
-            const previous = this.localModel?.model;
-            this.localModel = { name: file.name, bytes: file.size, model: this.centerModel(glb.scene) };
-            this.showModel(this.localModel.model, 'local');
-            if (previous) this.disposeModel(previous);
 
             this.devLog('Local model loaded', `${file.name}, ${(file.size / 1048576).toFixed(2)} MB`);
             await this.waitForNextFrame();
@@ -2592,12 +2596,100 @@ class ModelLoader {
         } catch (error) {
             console.error('Error loading local model:', error);
             this.devLog('Local model failed', `${file.name}\n${error?.message || error}`);
-            this.showQualityLoadingError('Failed to load local model');
+            this.showQualityLoadingError(error?.userMessage || 'Failed to load local model');
         } finally {
             this.isSwitchingQuality = false;
             this.updateQualityButton();
             this.updateEnvironmentButton();
         }
+    }
+
+    // Previews a whole GLB from disk
+    loadLocalModel(file) {
+        return this.runLocalJob(file, async () => {
+            const model = this.centerModel(await this.parseLocalFile(file));
+            const previous = this.localModel?.model;
+            this.localModel = { name: file.name, bytes: file.size, model };
+            this.showModel(model, 'local');
+            if (previous) this.disposeModel(previous);
+        });
+    }
+
+    // Puts the turret and gun from a GLB on disk
+    swapTurret(file) {
+        return this.runLocalJob(file, async () => {
+            const donor = await this.parseLocalFile(file);
+            const base = this.modelCache[this.baseQuality];
+            const { model, turret } = this.buildTurretSwap(base, donor);
+            const previous = this.swapModel?.turret;
+            this.swapModel = { name: file.name, bytes: file.size, model, turret };
+            this.showModel(model, 'swap');
+            if (previous) this.disposeModel(previous);
+        });
+    }
+
+    // Builds a copy of base wearing the donor's turret
+    buildTurretSwap(base, donor) {
+        const baseRig = this.setupTurretRig(base);
+        const donorRig = this.setupTurretRig(donor);
+        if (!baseRig?.turret || !donorRig?.turret) {
+            const error = new Error(`No turret node found in the ${baseRig?.turret ? 'local' : 'current'} model`);
+            error.userMessage = error.message;
+            throw error;
+        }
+
+        // Copy the base in its rest pose
+        [baseRig.turret, baseRig.gun].forEach(part => part && this.poseRigPart(part, 0));
+        base.position.copy(base.userData.restPosition);
+        base.quaternion.copy(base.userData.restQuaternion);
+
+        // The rig and rest pose hold live objects
+        const { mvRig, restPosition, restQuaternion } = base.userData;
+        delete base.userData.mvRig;
+        const model = base.clone(true);
+        base.userData.mvRig = mvRig;
+        model.userData.restPosition = restPosition.clone();
+        model.userData.restQuaternion = restQuaternion.clone();
+
+        // If anything below fails
+        if (base === this.model) {
+            this.applySpinPose();
+            this.applyRigPose();
+        }
+
+        const nodes = (root) => { const list = []; root.traverse(o => list.push(o)); return list; };
+        const oldTurret = nodes(model)[nodes(base).indexOf(mvRig.turret.node)];
+        const turret = donorRig.turret.node;
+        model.updateMatrixWorld(true);
+        donor.updateMatrixWorld(true);
+
+        // Turn the donor turret to face the way the old one did
+        let yaw = 0;
+        if (mvRig.gun && donorRig.gun) {
+            const from = donorRig.aim.forward;
+            const to = mvRig.aim.forward;
+            yaw = Math.atan2(from.z * to.x - from.x * to.z, from.x * to.x + from.z * to.z);
+        }
+
+        // Seat the donor's turret pivot on the old one
+        const from = donorRig.aim.turretPivot;
+        const to = mvRig.aim.turretPivot;
+        const world = model.matrixWorld.clone()
+            .multiply(new THREE.Matrix4().makeTranslation(to.x, to.y, to.z))
+            .multiply(new THREE.Matrix4().makeRotationY(yaw))
+            .multiply(new THREE.Matrix4().makeTranslation(-from.x, -from.y, -from.z))
+            .multiply(donor.matrixWorld.clone().invert())
+            .multiply(turret.matrixWorld);
+
+        const parent = oldTurret.parent;
+        parent.matrixWorld.clone().invert().multiply(world)
+            .decompose(turret.position, turret.quaternion, turret.scale);
+        parent.remove(oldTurret);
+        parent.add(turret);
+
+        // Rig the finished model while it is still at rest
+        this.setupTurretRig(model);
+        return { model, turret };
     }
 
     // Frees the GPU memory of a model that is no longer shown
@@ -4161,13 +4253,17 @@ class ModelLoader {
 
         // Local model preview
         d.localBox = make('div', panel, { className: 'mv-dev-actions' });
-        const fileInput = make('input', d.localBox, { type: 'file', accept: '.glb', hidden: true });
-        fileInput.addEventListener('change', () => {
-            const file = fileInput.files[0];
-            fileInput.value = '';
-            if (file) this.loadLocalModel(file);
-        });
-        button(d.localBox, 'Load local model', () => fileInput.click());
+        const fileButton = (label, onFile) => {
+            const input = make('input', d.localBox, { type: 'file', accept: '.glb', hidden: true });
+            input.addEventListener('change', () => {
+                const file = input.files[0];
+                input.value = '';
+                if (file) onFile(file);
+            });
+            button(d.localBox, label, () => input.click());
+        };
+        fileButton('Load local model', file => this.loadLocalModel(file));
+        fileButton('Swap turret & gun', file => this.swapTurret(file));
 
         // Lighting editor
         const lighting = section('Lighting editor');
@@ -4696,7 +4792,7 @@ class ModelLoader {
         const size = new THREE.Box3().setFromObject(this.model).getSize(new THREE.Vector3());
         const vec = (v) => v.toArray().map(n => n.toFixed(2)).join(', ');
         const num = (n) => Math.round(n).toLocaleString('en-US');
-        const local = this.currentQuality === 'local' ? this.localModel : null;
+        const local = { local: this.localModel, swap: this.swapModel }[this.currentQuality];
         const url = this.currentQuality === 'hd' ? this.modelPathHD : this.modelPathSD || this.modelPath;
         const entry = !local && url && performance.getEntriesByName(new URL(url, location.href).href).pop();
         const bytes = local ? local.bytes : entry ? entry.encodedBodySize || entry.transferSize : 0;
@@ -4715,7 +4811,7 @@ class ModelLoader {
             '',
             'MODEL',
             `Tank ID ${this.tankId}, ${this.currentQuality.toUpperCase()}`,
-            ...(local ? [`File ${local.name}`] : []),
+            ...(local ? [`${this.currentQuality === 'swap' ? 'Turret from' : 'File'} ${local.name}`] : []),
             `Meshes ${s.meshes}, materials ${s.materials}, textures ${s.textures}`,
             `Vertices ${num(s.vertices)}, triangles ${num(s.triangles)}`,
             `Texture memory about ${this.getTextureMemory(this.model)} MB`,
