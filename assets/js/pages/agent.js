@@ -278,7 +278,10 @@ function populateAgentGallery(gallery) {
         }
 
         const img = document.createElement('img');
-        img.src = imageUrl;
+        // Only the visible thumbnails get a src, the rest load when the gallery is opened
+        if (position < 4) {
+            img.src = imageUrl;
+        }
         img.alt = 'Gallery image';
         img.loading = 'lazy';
 
@@ -456,7 +459,9 @@ function initializeImageGallery() {
     // Add sidebar gallery images
     document.querySelectorAll('#agentGalleryContainer .gallery-thumbnail').forEach(thumbnail => {
         const img = thumbnail.querySelector('img');
-        if (img && img.src && !img.src.includes('imagecomingsoon.webp')) {
+        // Hidden thumbnails have no src yet, so fall back to the link
+        const source = img && (img.getAttribute('src') || thumbnail.href);
+        if (source && !source.includes('imagecomingsoon.webp')) {
             galleryImages.push({
                 src: thumbnail.href || img.src,
                 alt: img.alt,
