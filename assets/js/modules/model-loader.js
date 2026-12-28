@@ -341,7 +341,6 @@ class ModelLoader {
 
         // Toggle XRay
         this.xray = false;
-        this.boundingBoxes = [];
 
         this.groundY = 0.1;
 
@@ -1624,7 +1623,6 @@ class ModelLoader {
 
         if (this.spinAngle !== previous) {
             this.applySpinPose();
-            this.syncBoundingBoxes();
         }
     }
 
@@ -2375,7 +2373,6 @@ class ModelLoader {
             this.gunAngle = this.dev.manual.gun;
             this.applyRigPose();
             this.updateDialVisual();
-            this.syncBoundingBoxes();
             return;
         }
 
@@ -2396,7 +2393,6 @@ class ModelLoader {
             this.gunAngle = g;
             this.applyRigPose();
             this.updateDialVisual();
-            this.syncBoundingBoxes();
         }
     }
 
@@ -2408,15 +2404,6 @@ class ModelLoader {
         this.turretAngle += shift;
         this.turretTarget = 0;
         this.gunTarget = Math.min(this.rigConfig.gunMaxDeg, Math.max(this.rigConfig.gunMinDeg, 0));
-    }
-
-    // X-ray module outlines follow their meshes
-    syncBoundingBoxes() {
-        this.boundingBoxes.forEach(line => {
-            const child = line.userData.child;
-            child.getWorldPosition(line.position);
-            child.getWorldQuaternion(line.quaternion);
-        });
     }
 
     async fetchModel(id) {
@@ -2763,145 +2750,45 @@ class ModelLoader {
 
     updateShadowCasting() {
         if (!this.model) return;
-        const moduleNames = ["engine", "fuel", "crew", "ammo"];
 
         this.model.traverse((child) => {
             if (!child.isMesh) return;
-            const mats = Array.isArray(child.material) ? child.material : [child.material];
-            const isModule = mats.some(m => moduleNames.includes(m.name));
-            child.castShadow = !isModule && !this.xray;
+            // Fully invisible meshes must not leave a shadow behind
+            const visible = this.getMaterials(child).some(m => m.opacity > 0);
+            child.castShadow = visible && !this.xray;
             child.receiveShadow = true;
         });
-    }
-
-    drawBoundingBox(child, mat){
-        mat.transparent = true;
-        mat.opacity = 0.3;
-        mat.depthWrite = true;
-        mat.depthTest = true;
-        mat.renderOrder = 999;
-        mat.needsUpdate = true;
-
-        const hex = (() => {
-            switch (mat.name?.toLowerCase()) {
-                case "engine":
-                    return "#FF4E17";
-                case "fuel":
-                    return "#F2C44B";
-                case "crew":
-                    return "#FFEFD0";
-                case "ammo":
-                    return "#6EFFCD";
-                default:
-                    return "#FFFFFF";
-            }
-        })();
-
-       // Get size from geometry
-        child.geometry.computeBoundingBox();
-        const size = new THREE.Vector3();
-        child.geometry.boundingBox.getSize(size);
-
-        // Apply mesh's local scale
-        const localScale = new THREE.Vector3();
-        child.getWorldScale(localScale);
-        size.multiply(localScale);
-
-        const geom = new THREE.BoxGeometry(size.x, size.y, size.z);
-        const edges = new THREE.EdgesGeometry(geom);
-        const line = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({
-            color: hex
-        }));
-
-        child.getWorldPosition(line.position);
-        const quat = new THREE.Quaternion();
-        child.getWorldQuaternion(quat);
-        line.setRotationFromQuaternion(quat);
-
-        line.userData.child = child;
-        this.scene.add(line);
-        this.boundingBoxes.push(line);
-    }
-
-    removeBoundingBox(){
-        this.boundingBoxes.forEach(box => {
-            this.scene.remove(box);
-            if (box.geometry) box.geometry.dispose();
-            if (box.material) box.material.dispose();
-        })
-        this.boundingBoxes = [];
     }
 
     toggleXRay() {
         this.xray = !this.xray;
 
-        const moduleNames = ["engine", "fuel", "crew", "ammo"];
-        let moduleOpacity = 0.5625;
-
-        if (this.xray) {
-            this.model.traverse((child) => {
-                    if (child.isMesh && child.material) {
-                        const materials = Array.isArray(child.material) ? child.material : [child.material];
-                        materials.forEach(mat => {
-
-                            if (moduleNames.includes(mat.name)) {
-                                this.drawBoundingBox(child, mat);
-                                mat.transparent = true;
-                                mat.opacity = moduleOpacity;
-                                mat.depthWrite = true;
-                                mat.depthTest = true;
-                                mat.renderOrder = 999;
-                                mat.needsUpdate = true;
-                            }
-                            if (!moduleNames.includes(mat.name)) {
-                                mat.transparent = true;
-                                mat.opacity = 0.25;
-                                mat.depthWrite = false;
-                                mat.depthTest = true;
-                                mat.renderOrder = -1;
-                                mat.needsUpdate = true;
-                            }
-                        })
-                    }
-            })
-
-            this.renderer.sortObjects = true;
-        } else {
-            this.removeBoundingBox();
-            this.model.traverse((child) => {
-                if (child.isMesh && child.material) {
-                    const materials = Array.isArray(child.material) ? child.material : [child.material];
-                    materials.forEach(mat => {
-
-                        // DEV NOTE: Temporary fix. Storing/Returning original materials would be better
-                        if (moduleNames.includes(mat.name)) {
-                            mat.transparent = true;
-                            mat.opacity = 0;
-                        }
-                        if (!moduleNames.includes(mat.name)) {
-                            mat.opacity = 1;
-                            mat.transparent = false;
-                        }
-                        mat.depthWrite = true;
-                        mat.needsUpdate = true;
-
-                    })
+        this.model.traverse((child) => {
+            if (!child.isMesh || !child.material) return;
+            this.getMaterials(child).forEach((mat) => {
+                if (this.xray) {
+                    if (mat.userData.xrayRest || mat.opacity === 0) return;
+                    const { transparent, opacity, depthWrite } = mat;
+                    mat.userData.xrayRest = { transparent, opacity, depthWrite };
+                    Object.assign(mat, { transparent: true, opacity: 0.25, depthWrite: false });
+                } else if (mat.userData.xrayRest) {
+                    Object.assign(mat, mat.userData.xrayRest);
+                    delete mat.userData.xrayRest;
+                } else {
+                    return;
                 }
-            })
-        }
+                mat.needsUpdate = true;
+            });
+        });
         this.updateShadowCasting();
 
         const xrayBtn = this.xrayBtn;
         if (xrayBtn) {
-            if (this.xray) {
-                xrayBtn.classList.add('active');
-                xrayBtn.innerHTML = '<i class="fa-solid fa-eye"></i>';
-                xrayBtn.dataset.mvTip = 'X-Ray is ON';
-            } else {
-                xrayBtn.classList.remove('active');
-                xrayBtn.innerHTML = '<i class="fa-regular fa-eye-slash"></i>';
-                xrayBtn.dataset.mvTip = 'X-Ray is OFF';
-            }
+            xrayBtn.classList.toggle('active', this.xray);
+            xrayBtn.innerHTML = this.xray
+                ? '<i class="fa-solid fa-eye"></i>'
+                : '<i class="fa-regular fa-eye-slash"></i>';
+            xrayBtn.dataset.mvTip = `X-Ray is ${this.xray ? 'ON' : 'OFF'}`;
         }
     }
 
@@ -3762,7 +3649,6 @@ class ModelLoader {
             ['pivots', 'Turret / gun pivots', false],
             ['lights', 'Light and shadow helpers', false],
             ['wireframe', 'Wireframe', false],
-            ['modules', 'Show hidden modules', false],
             ['measure', 'Measure (click two points)', false],
             ['hdriBg', 'HDRI background', false],
             ['graph', 'Frame time graph', false],
@@ -4475,8 +4361,7 @@ class ModelLoader {
             checker,
             clay: new THREE.MeshStandardMaterial({ color: 0xb0b0b0, roughness: 0.8, metalness: 0, side }),
             normals: new THREE.MeshNormalMaterial({ side }),
-            uv: new THREE.MeshBasicMaterial({ map: checker, side }),
-            module: new THREE.MeshBasicMaterial({ color: 0xff8800, transparent: true, opacity: 0.6, depthTest: false, side })
+            uv: new THREE.MeshBasicMaterial({ map: checker, side })
         };
     }
 
@@ -4485,14 +4370,10 @@ class ModelLoader {
         return d.hidden.has(mesh) || (d.isolate && !!d.selected && mesh !== d.selected);
     }
 
-    isModuleMesh(mesh) {
-        return this.getMaterials(mesh).some(m => ['engine', 'fuel', 'crew', 'ammo'].includes(m.name));
-    }
-
     // Applies view modes and hiding for one draw
     applyDevView() {
         const d = this.dev;
-        if (!this.model || (d.view === 'off' && !d.flags.modules && !d.flags.hideFloor && !d.hidden.size && !d.isolate)) return null;
+        if (!this.model || (d.view === 'off' && !d.flags.hideFloor && !d.hidden.size && !d.isolate)) return null;
         const changed = [];
         const floor = d.flags.hideFloor ? [this.floor, this.shadowGround].filter(Boolean) : [];
         const floorWas = floor.map(o => o.visible);
@@ -4501,7 +4382,6 @@ class ModelLoader {
             if (!o.isMesh) return;
             changed.push([o, o.material, o.visible]);
             if (this.isDevMeshHidden(o)) o.visible = false;
-            else if (d.flags.modules && this.isModuleMesh(o)) o.material = d.materials.module;
             else if (d.view !== 'off') {
                 if (this.getMaterials(o).every(m => m.opacity === 0)) o.visible = false;
                 else o.material = d.materials[d.view];
@@ -4602,7 +4482,6 @@ class ModelLoader {
                 path: path.join(' / ') || '(model root)',
                 triangles: Math.round((o.geometry.index ? o.geometry.index.count : pos.count) / 3),
                 vertices: pos.count,
-                module: this.isModuleMesh(o),
                 materials
             });
         });
@@ -4637,7 +4516,7 @@ class ModelLoader {
             item.className = 'mv-report-item';
             const summary = document.createElement('summary');
             const count = new Set(part.materials.flatMap(m => m.slots.map(s => s.texture.id))).size;
-            summary.textContent = `${part.name}${part.module ? ' [module]' : ''} (${count} tex)`;
+            summary.textContent = `${part.name} (${count} tex)`;
             const body = document.createElement('pre');
             body.textContent = this.describeReportPart(part);
             item.append(summary, body);
@@ -4659,7 +4538,7 @@ class ModelLoader {
         return [
             `Model report: tank ${this.tankId}, ${this.currentQuality.toUpperCase()}`,
             `${parts.length} parts, ${textures.length} textures`,
-            ...parts.map(p => `\n${p.name}${p.module ? ' [module]' : ''}\n${this.describeReportPart(p)}`)
+            ...parts.map(p => `\n${p.name}\n${this.describeReportPart(p)}`)
         ].join('\n');
     }
 
@@ -4686,10 +4565,10 @@ class ModelLoader {
         );
         const ray = new THREE.Raycaster();
         ray.setFromCamera(pointer, this.camera);
-        // Skip fully transparent meshes such as hidden modules
+        // Skip fully transparent meshes
         const hit = ray.intersectObject(this.model, true)
-            .find(h => h.object.isMesh && !this.isDevMeshHidden(h.object) && (
-                this.getMaterials(h.object).some(m => m.opacity > 0) || (d.flags.modules && this.isModuleMesh(h.object))));
+            .find(h => h.object.isMesh && !this.isDevMeshHidden(h.object) &&
+                this.getMaterials(h.object).some(m => m.opacity > 0));
         if (d.flags.measure) {
             if (!hit) return;
             if (d.points.length === 2) d.points = [];
