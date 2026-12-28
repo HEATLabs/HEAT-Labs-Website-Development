@@ -22,6 +22,7 @@ class ModelLoader {
         this.currentQuality = 'sd';
         this.isSwitchingQuality = false;
         this.modelCache = { sd: null, hd: null };
+        this.localModel = null;
         this.qualityOptions = [
             {
                 id: 'sd',
@@ -1953,7 +1954,8 @@ class ModelLoader {
             image.width = image.height = 0; // free the memory
             if (!blob) throw new Error('The browser could not create an image this large');
 
-            const name = (this.modelPath || 'tank').split('/').pop().replace(/(_[sh]d)?\.glb.*$/i, '');
+            const source = this.currentQuality === 'local' ? this.localModel.name : this.modelPath || 'tank';
+            const name = source.split('/').pop().replace(/(_[sh]d)?\.glb.*$/i, '');
             const now = new Date();
             const pad = (n) => String(n).padStart(2, '0');
             const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
@@ -2479,7 +2481,7 @@ class ModelLoader {
 
         // The trigger shows the option that is currently displayed
         const current = this.qualityOptions.find((opt) => opt.id === this.currentQuality);
-        this.qualityTriggerLabel.textContent = current ? current.name : '';
+        this.qualityTriggerLabel.textContent = current ? current.name : 'Local Model';
 
         this.qualityOptions.forEach((opt) => {
             const item = this.qualityItems[opt.id];
@@ -2523,33 +2525,7 @@ class ModelLoader {
                 this.setupTurretRig(this.modelCache[quality]);
             }
 
-            const next = this.modelCache[quality];
-            const previous = this.model;
-
-            // X-ray is applied per model
-            const wasXray = this.xray;
-            if (wasXray) this.toggleXRay();
-
-            this.scene.remove(previous);
-            this.scene.add(next);
-            this.model = next;
-            this.currentQuality = quality;
-
-            // Keep the current spin so the swap isn't visible as a jump
-            this.applySpinPose();
-
-            // Carry the current turret and gun pose over to the new model
-            this.rig = this.setupTurretRig(next);
-            this.applyRigPose();
-            this.refreshDialState();
-
-            this.updateShadowCasting();
-            this.applyEnvIntensity();
-            if (wasXray) this.toggleXRay();
-
-            if (this.renderer && this.scene && this.camera) {
-                this.renderer.render(this.scene, this.camera);
-            }
+            this.showModel(this.modelCache[quality], quality);
             await this.waitForNextFrame();
             this.hideQualityLoadingState();
         } catch (error) {
@@ -2560,6 +2536,80 @@ class ModelLoader {
             this.updateQualityButton();
             this.updateEnvironmentButton();
         }
+    }
+
+    // Swaps the tank on screen
+    showModel(next, quality) {
+        // X-ray is applied per model
+        const wasXray = this.xray;
+        if (wasXray) this.toggleXRay();
+
+        this.scene.remove(this.model);
+        this.scene.add(next);
+        this.model = next;
+        this.currentQuality = quality;
+
+        // Keep the current spin so the swap isn't visible as a jump
+        this.applySpinPose();
+
+        // Carry the current turret and gun pose over to the new model
+        this.rig = this.setupTurretRig(next);
+        this.applyRigPose();
+        this.refreshDialState();
+
+        this.updateShadowCasting();
+        this.applyEnvIntensity();
+        if (wasXray) this.toggleXRay();
+
+        this.renderer.render(this.scene, this.camera);
+    }
+
+    // Previews a GLB from disk
+    async loadLocalModel(file) {
+        if (this.isSwitchingQuality || this.isSwitchingEnvironment || this.isCapturing || !this.model) return;
+
+        this.isSwitchingQuality = true;
+        this.updateQualityButton();
+        this.updateEnvironmentButton();
+
+        try {
+            this.showQualityLoadingState('Local');
+            await this.waitForOverlay();
+
+            const start = performance.now();
+            const buffer = await file.arrayBuffer();
+            const glb = await new Promise((resolve, reject) => this.gltfLoader.parse(buffer, '', resolve, reject));
+            this.loadTimes.local = performance.now() - start;
+
+            const previous = this.localModel?.model;
+            this.localModel = { name: file.name, bytes: file.size, model: this.centerModel(glb.scene) };
+            this.showModel(this.localModel.model, 'local');
+            if (previous) this.disposeModel(previous);
+
+            this.devLog('Local model loaded', `${file.name}, ${(file.size / 1048576).toFixed(2)} MB`);
+            await this.waitForNextFrame();
+            this.hideQualityLoadingState();
+        } catch (error) {
+            console.error('Error loading local model:', error);
+            this.devLog('Local model failed', `${file.name}\n${error?.message || error}`);
+            this.showQualityLoadingError('Failed to load local model');
+        } finally {
+            this.isSwitchingQuality = false;
+            this.updateQualityButton();
+            this.updateEnvironmentButton();
+        }
+    }
+
+    // Frees the GPU memory of a model that is no longer shown
+    disposeModel(model) {
+        model.traverse((o) => {
+            if (!o.isMesh) return;
+            o.geometry.dispose();
+            this.getMaterials(o).forEach((m) => {
+                Object.values(m).forEach(v => { if (v && v.isTexture && v !== this.envMap) v.dispose(); });
+                m.dispose();
+            });
+        });
     }
 
     // Quality switch overlay
@@ -3911,7 +3961,7 @@ class ModelLoader {
         addPage('Rig').append(rig);
 
         const model = addPage('Model');
-        model.append(checker, compare);
+        model.append(d.localBox, checker, compare);
         group(model, action('Log model tree'), action('Log textures'));
         model.append(log, report);
 
@@ -4108,6 +4158,16 @@ class ModelLoader {
             input.addEventListener('change', () => input.blur());
             return (v) => { input.value = v; value.textContent = +Number(v).toFixed(4); };
         };
+
+        // Local model preview
+        d.localBox = make('div', panel, { className: 'mv-dev-actions' });
+        const fileInput = make('input', d.localBox, { type: 'file', accept: '.glb', hidden: true });
+        fileInput.addEventListener('change', () => {
+            const file = fileInput.files[0];
+            fileInput.value = '';
+            if (file) this.loadLocalModel(file);
+        });
+        button(d.localBox, 'Load local model', () => fileInput.click());
 
         // Lighting editor
         const lighting = section('Lighting editor');
@@ -4636,9 +4696,11 @@ class ModelLoader {
         const size = new THREE.Box3().setFromObject(this.model).getSize(new THREE.Vector3());
         const vec = (v) => v.toArray().map(n => n.toFixed(2)).join(', ');
         const num = (n) => Math.round(n).toLocaleString('en-US');
+        const local = this.currentQuality === 'local' ? this.localModel : null;
         const url = this.currentQuality === 'hd' ? this.modelPathHD : this.modelPathSD || this.modelPath;
-        const entry = url && performance.getEntriesByName(new URL(url, location.href).href).pop();
-        const bytes = entry ? entry.encodedBodySize || entry.transferSize : 0;
+        const entry = !local && url && performance.getEntriesByName(new URL(url, location.href).href).pop();
+        const bytes = local ? local.bytes : entry ? entry.encodedBodySize || entry.transferSize : 0;
+        const loadTime = this.loadTimes[local ? 'local' : url];
         const canvas = this.renderer.domElement;
         const gl = this.renderer.getContext();
         const gpu = gl.getExtension('WEBGL_debug_renderer_info');
@@ -4653,12 +4715,13 @@ class ModelLoader {
             '',
             'MODEL',
             `Tank ID ${this.tankId}, ${this.currentQuality.toUpperCase()}`,
+            ...(local ? [`File ${local.name}`] : []),
             `Meshes ${s.meshes}, materials ${s.materials}, textures ${s.textures}`,
             `Vertices ${num(s.vertices)}, triangles ${num(s.triangles)}`,
             `Texture memory about ${this.getTextureMemory(this.model)} MB`,
             `Size ${vec(size)}`,
             `Scale ${this.model.scale.x.toFixed(4)}`,
-            `Load ${this.loadTimes[url] ? (this.loadTimes[url] / 1000).toFixed(2) + ' s' : 'n/a'}, ${bytes ? (bytes / 1048576).toFixed(2) + ' MB' : 'size n/a'}`,
+            `Load ${loadTime ? (loadTime / 1000).toFixed(2) + ' s' : 'n/a'}, ${bytes ? (bytes / 1048576).toFixed(2) + ' MB' : 'size n/a'}`,
             '',
             'CAMERA',
             `Mode ${this.cameraMode}, FOV ${this.camera.fov}`,
