@@ -766,13 +766,22 @@ function populateTankGallery(gallery) {
     // Clear existing content
     galleryContainer.innerHTML = '';
 
-    // Define the views to display with their labels
-    const views = [
-        { key: 'image_1', label: 'Front View' },
-        { key: 'image_2', label: 'Rear View' },
-        { key: 'image_3', label: 'Side View' },
-        { key: 'image_4', label: 'Top View' }
-    ];
+    // Labels for the standard views, any extra image gets "Image N"
+    const viewLabels = {
+        image_1: 'Front View',
+        image_2: 'Rear View',
+        image_3: 'Side View',
+        image_4: 'Top View'
+    };
+
+    // Read every image_N entry from the JSON, in numeric order
+    const views = Object.keys(gallery || {})
+        .filter(key => /^image_\d+$/.test(key))
+        .sort((a, b) => Number(a.slice(6)) - Number(b.slice(6)))
+        .map(key => ({
+            key,
+            label: viewLabels[key] || `Image ${key.slice(6)}`
+        }));
 
     // Filter out views that have placeholder or missing images
     const availableViews = views.filter(view => {
@@ -795,12 +804,17 @@ function populateTankGallery(gallery) {
     }
 
     // Create gallery items for each available view
-    availableViews.forEach(view => {
+    availableViews.forEach((view, position) => {
         const imageUrl = gallery[view.key];
         const thumbnail = document.createElement('a');
         thumbnail.className = 'gallery-thumbnail';
         thumbnail.href = imageUrl;
         thumbnail.setAttribute('data-gallery-image', view.key);
+
+        // Sidebar shows the first 4 only, the rest are still part of the full gallery
+        if (position >= 4) {
+            thumbnail.style.display = 'none';
+        }
 
         const img = document.createElement('img');
         img.src = imageUrl;
@@ -2541,6 +2555,11 @@ function initializeComparisonModal() {
 }
 
 function initializeImageGallery() {
+    // Remove listeners from any earlier initialization, otherwise one click acts several times
+    initializeImageGallery.listeners?.abort();
+    initializeImageGallery.listeners = new AbortController();
+    const { signal } = initializeImageGallery.listeners;
+
     const galleryModal = document.getElementById('galleryModal');
     const galleryMainImage = document.getElementById('galleryMainImage');
     const galleryImageCaption = document.getElementById('galleryImageCaption');
@@ -2602,8 +2621,8 @@ function initializeImageGallery() {
         if (index < 0 || index >= galleryImages.length) return;
 
         currentImageIndex = index;
-        updateGalleryImage();
         galleryModal.classList.add('active');
+        updateGalleryImage();
         document.body.style.overflow = 'hidden';
     }
 
@@ -2640,9 +2659,16 @@ function initializeImageGallery() {
     // Create thumbnail items
     function createThumbnails() {
         galleryThumbnailsContainer.innerHTML = '';
+
+        // Keep a long strip scrollable, including the first thumbnails when it is centered
+        galleryThumbnailsContainer.style.overflowX = 'auto';
+        if (getComputedStyle(galleryThumbnailsContainer).justifyContent === 'center') {
+            galleryThumbnailsContainer.style.justifyContent = 'safe center';
+        }
         galleryImages.forEach((img, index) => {
             const thumbItem = document.createElement('div');
             thumbItem.className = 'gallery-thumbnail-item';
+            thumbItem.style.flexShrink = '0';
             if (index === currentImageIndex) thumbItem.classList.add('active');
 
             const thumbImg = document.createElement('img');
@@ -2653,7 +2679,7 @@ function initializeImageGallery() {
             thumbItem.addEventListener('click', () => {
                 currentImageIndex = index;
                 updateGalleryImage();
-            });
+            }, { signal });
 
             galleryThumbnailsContainer.appendChild(thumbItem);
         });
@@ -2681,34 +2707,34 @@ function initializeImageGallery() {
         element.addEventListener('click', (e) => {
             e.preventDefault();
             openGallery(targetIndex);
-        });
+        }, { signal });
     });
 
     // Navigation buttons
     galleryPrevBtn.addEventListener('click', () => {
         currentImageIndex = (currentImageIndex - 1 + galleryImages.length) % galleryImages.length;
         updateGalleryImage();
-    });
+    }, { signal });
 
     galleryNextBtn.addEventListener('click', () => {
         currentImageIndex = (currentImageIndex + 1) % galleryImages.length;
         updateGalleryImage();
-    });
+    }, { signal });
 
     // Close button
-    galleryCloseBtn.addEventListener('click', closeGallery);
+    galleryCloseBtn.addEventListener('click', closeGallery, { signal });
 
     // Close when clicking outside the image
     galleryModal.addEventListener('click', (e) => {
         if (e.target === galleryModal) {
             closeGallery();
         }
-    });
+    }, { signal });
 
     // Zoom functionality
     galleryMainImage.addEventListener('click', () => {
         galleryMainImage.classList.toggle('zoomed');
-    });
+    }, { signal });
 
     // Keyboard navigation
     document.addEventListener('keydown', (e) => {
@@ -2727,7 +2753,7 @@ function initializeImageGallery() {
                 updateGalleryImage();
                 break;
         }
-    });
+    }, { signal });
 
     // Swipe support for touch devices
     let touchStartX = 0;
@@ -2736,14 +2762,16 @@ function initializeImageGallery() {
     galleryMainImage.addEventListener('touchstart', (e) => {
         touchStartX = e.changedTouches[0].screenX;
     }, {
-        passive: true
+        passive: true,
+        signal
     });
 
     galleryMainImage.addEventListener('touchend', (e) => {
         touchEndX = e.changedTouches[0].screenX;
         handleSwipe();
     }, {
-        passive: true
+        passive: true,
+        signal
     });
 
     function handleSwipe() {
