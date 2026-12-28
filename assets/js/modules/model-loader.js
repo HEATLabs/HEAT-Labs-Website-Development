@@ -24,6 +24,8 @@ class ModelLoader {
         this.modelCache = { sd: null, hd: null };
         this.localModel = null;
         this.swapModel = null;
+        this.swapChoice = { turret: '', gun: '' };
+        this.swapBoth = true;
         this.tankList = [];
         this.baseQuality = 'sd';
         this.qualityOptions = [
@@ -2565,6 +2567,7 @@ class ModelLoader {
         this.updateShadowCasting();
         this.applyEnvIntensity();
         if (wasXray) this.toggleXRay();
+        if (quality !== 'swap') this.swapChoice = { turret: '', gun: '' };
         this.dev?.fillDonors?.();
 
         this.renderer.render(this.scene, this.camera);
@@ -2618,8 +2621,8 @@ class ModelLoader {
         });
     }
 
-    // Find donor turrets
-    getTurretDonors() {
+    // Find donor parts
+    getSwapDonors() {
         const key = this.baseQuality === 'hd' ? 'modelHD' : 'modelSD';
         const baseUrl = this.baseQuality === 'hd' ? this.modelPathHD : this.modelPathSD;
         return this.tankList
@@ -2629,36 +2632,52 @@ class ModelLoader {
             .sort((a, b) => a.name.localeCompare(b.name));
     }
 
-    // Puts another tank's turret and gun onto the hull being viewed
-    swapTurret(id) {
-        const tank = this.getTurretDonors().find(t => t.id === id);
-        if (!tank) return;
+    // Rebuilds the viewed tank with the chosen turret and gun, SD with SD and HD with HD
+    async applySwap(choice) {
+        // With "both" on, the gun is whatever the turret brings
+        const swapBoth = this.swapBoth;
+        const turretId = choice.turret;
+        const gunId = swapBoth ? '' : choice.gun;
+        const donors = this.getSwapDonors();
+        const turretTank = donors.find(t => t.id === turretId);
+        const gunTank = donors.find(t => t.id === gunId);
+        const base = this.modelCache[this.baseQuality];
 
-        return this.runModelJob(tank.name, async () => {
-            const glb = await this.loadGLB(tank.url, (xhr) => this.updateQualityProgress(xhr));
-            const base = this.modelCache[this.baseQuality];
-            const { model, turret } = this.buildTurretSwap(base, glb.scene);
-            const entry = performance.getEntriesByName(new URL(tank.url, location.href).href).pop();
-            const bytes = entry ? entry.encodedBodySize || entry.transferSize : 0;
-            const previous = this.swapModel?.turret;
-            this.swapModel = { name: tank.name, bytes, model, turret };
-            this.showModel(model, 'swap');
-            if (previous) this.disposeModel(previous);
-        });
+        if (!turretTank && !gunTank) {
+            if (this.currentQuality === 'swap' && !this.isSwitchingQuality) {
+                this.showModel(base, this.baseQuality);
+                this.updateQualityButton();
+            }
+        } else {
+            const names = [
+                turretTank && `${swapBoth ? 'Turret + gun' : 'Turret'}: ${turretTank.name}`,
+                gunTank && `Gun: ${gunTank.name}`
+            ].filter(Boolean).join(', ');
+
+            await this.runModelJob(names, async () => {
+                let bytes = 0;
+                const load = async (tank) => {
+                    const glb = await this.loadGLB(tank.url, (xhr) => this.updateQualityProgress(xhr));
+                    const entry = performance.getEntriesByName(new URL(tank.url, location.href).href).pop();
+                    bytes += entry ? entry.encodedBodySize || entry.transferSize : 0;
+                    return glb.scene;
+                };
+                const turretDonor = turretTank && await load(turretTank);
+                const gunDonor = gunTank && await load(gunTank);
+                const { model, meshes } = this.buildSwap(base, turretDonor, gunDonor, swapBoth);
+                const previous = this.swapModel?.meshes || [];
+                this.swapModel = { name: names, bytes, model, meshes };
+                this.showModel(model, 'swap');
+                previous.forEach(mesh => this.disposeModel(mesh));
+            });
+        }
+        this.dev?.fillDonors?.();
     }
 
-    // Builds a copy of base wearing the donor's turret
-    buildTurretSwap(base, donor) {
-        const baseRig = this.setupTurretRig(base);
-        const donorRig = this.setupTurretRig(donor);
-        if (!baseRig?.turret || !donorRig?.turret) {
-            const error = new Error(`No turret node found in the ${baseRig?.turret ? 'selected' : 'current'} model`);
-            error.userMessage = error.message;
-            throw error;
-        }
-
-        // Copy the base in its rest pose
-        [baseRig.turret, baseRig.gun].forEach(part => part && this.poseRigPart(part, 0));
+    // Copy of a committed model in its rest pose
+    cloneAtRest(base) {
+        const rig = this.setupTurretRig(base);
+        if (rig) [rig.turret, rig.gun].forEach(part => part && this.poseRigPart(part, 0));
         base.position.copy(base.userData.restPosition);
         base.quaternion.copy(base.userData.restQuaternion);
 
@@ -2675,40 +2694,69 @@ class ModelLoader {
             this.applySpinPose();
             this.applyRigPose();
         }
+        return model;
+    }
 
-        const nodes = (root) => { const list = []; root.traverse(o => list.push(o)); return list; };
-        const oldTurret = nodes(model)[nodes(base).indexOf(mvRig.turret.node)];
-        const turret = donorRig.turret.node;
+    // Builds a copy of base with parts from the donors
+    buildSwap(base, turretDonor, gunDonor, swapBoth) {
+        const model = this.cloneAtRest(base);
+        const meshes = []; // donor meshes, freed when the swap is replaced
+
+        if (turretDonor) meshes.push(...this.replacePart(model, turretDonor, 'turret'));
+        if (!swapBoth) {
+            if (gunDonor) meshes.push(...this.replacePart(model, gunDonor, 'gun'));
+            else if (turretDonor) this.replacePart(model, this.cloneAtRest(base), 'gun');
+        }
+
+        // Rig the finished model while it is still at rest
+        delete model.userData.mvRig;
+        this.setupTurretRig(model);
+        return { model, meshes };
+    }
+
+    // Swaps the turret or gun of model for the donor's
+    replacePart(model, donor, kind) {
+        delete model.userData.mvRig;
+        const rig = this.setupTurretRig(model);
+        const donorRig = this.setupTurretRig(donor);
+        if (!rig?.[kind] || !donorRig?.[kind]) {
+            const error = new Error(`No separate ${kind} node found in one of these models`);
+            error.userMessage = error.message;
+            throw error;
+        }
+
+        const oldNode = rig[kind].node;
+        const node = donorRig[kind].node;
+        const meshes = [];
+        node.traverse(o => { if (o.isMesh) meshes.push(o); });
         model.updateMatrixWorld(true);
         donor.updateMatrixWorld(true);
 
-        // Turn the donor turret to face the way the old one did
+        // Turn the new part to face the way the old one did
         let yaw = 0;
-        if (mvRig.gun && donorRig.gun) {
-            const from = donorRig.aim.forward;
-            const to = mvRig.aim.forward;
-            yaw = Math.atan2(from.z * to.x - from.x * to.z, from.x * to.x + from.z * to.z);
+        if (rig.gun && donorRig.gun) {
+            const a = donorRig.aim.forward;
+            const b = rig.aim.forward;
+            yaw = Math.atan2(a.z * b.x - a.x * b.z, a.x * b.x + a.z * b.z);
         }
 
-        // Seat the donor's turret pivot on the old one
-        const from = donorRig.aim.turretPivot;
-        const to = mvRig.aim.turretPivot;
+        // Seat the donor's pivot on the old one
+        const pivot = kind === 'turret' ? 'turretPivot' : 'gunPivot';
+        const from = donorRig.aim[pivot];
+        const to = rig.aim[pivot];
         const world = model.matrixWorld.clone()
             .multiply(new THREE.Matrix4().makeTranslation(to.x, to.y, to.z))
             .multiply(new THREE.Matrix4().makeRotationY(yaw))
             .multiply(new THREE.Matrix4().makeTranslation(-from.x, -from.y, -from.z))
             .multiply(donor.matrixWorld.clone().invert())
-            .multiply(turret.matrixWorld);
+            .multiply(node.matrixWorld);
 
-        const parent = oldTurret.parent;
+        const parent = oldNode.parent;
         parent.matrixWorld.clone().invert().multiply(world)
-            .decompose(turret.position, turret.quaternion, turret.scale);
-        parent.remove(oldTurret);
-        parent.add(turret);
-
-        // Rig the finished model while it is still at rest
-        this.setupTurretRig(model);
-        return { model, turret };
+            .decompose(node.position, node.quaternion, node.scale);
+        parent.remove(oldNode);
+        parent.add(node);
+        return meshes;
     }
 
     // Frees the GPU memory of a model that is no longer shown
@@ -4283,21 +4331,36 @@ class ModelLoader {
         };
         fileButton('Load local model', file => this.loadLocalModel(file));
 
-        const donorSelect = make('select', d.localBox);
-        donorSelect.setAttribute('aria-label', 'Swap turret and gun');
+        const partSelect = (part) => {
+            const select = make('select', d.localBox);
+            select.setAttribute('aria-label', `Swap ${part}`);
+            select.addEventListener('change', () => { this.swapChoice[part] = select.value; });
+            return select;
+        };
+        const turretSelect = partSelect('turret');
+        const gunSelect = partSelect('gun');
+        const bothLabel = make('label', d.localBox);
+        const both = make('input', bothLabel, { type: 'checkbox', checked: this.swapBoth });
+        bothLabel.append(' Both');
+        both.addEventListener('change', () => {
+            this.swapBoth = both.checked;
+            gunSelect.disabled = this.swapBoth;
+        });
+        button(d.localBox, 'Apply swap', () => this.applySwap({ ...this.swapChoice }));
+
         d.fillDonors = () => {
-            donorSelect.textContent = '';
-            make('option', donorSelect, {
-                value: '', textContent: `Swap turret & gun (${this.baseQuality.toUpperCase()})`
-            });
-            this.getTurretDonors().forEach(t => make('option', donorSelect, { value: t.id, textContent: t.name }));
+            const donors = this.getSwapDonors();
+            const fill = (select, part, label) => {
+                select.textContent = '';
+                make('option', select, { value: '', textContent: `${label}: stock (${this.baseQuality.toUpperCase()})` });
+                donors.forEach(t => make('option', select, { value: t.id, textContent: `${label}: ${t.name}` }));
+                select.value = this.swapChoice[part];
+            };
+            fill(turretSelect, 'turret', 'Turret');
+            fill(gunSelect, 'gun', 'Gun');
+            gunSelect.disabled = this.swapBoth;
         };
         d.fillDonors();
-        donorSelect.addEventListener('change', () => {
-            const id = donorSelect.value;
-            donorSelect.value = '';
-            if (id) this.swapTurret(id);
-        });
 
         // Lighting editor
         const lighting = section('Lighting editor');
@@ -4845,7 +4908,7 @@ class ModelLoader {
             '',
             'MODEL',
             `Tank ID ${this.tankId}, ${this.currentQuality.toUpperCase()}`,
-            ...(local ? [`${this.currentQuality === 'swap' ? 'Turret from' : 'File'} ${local.name}`] : []),
+            ...(local ? [`${this.currentQuality === 'swap' ? 'Swapped' : 'File'} ${local.name}`] : []),
             `Meshes ${s.meshes}, materials ${s.materials}, textures ${s.textures}`,
             `Vertices ${num(s.vertices)}, triangles ${num(s.triangles)}`,
             `Texture memory about ${this.getTextureMemory(this.model)} MB`,

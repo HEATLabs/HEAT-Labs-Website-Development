@@ -1574,3 +1574,8 @@ body.mv-dev-popup-body {
 	border-color: var(--accent-color);
 	color: var(--accent-color);
 }
+
+.mv-dev-panel select:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
