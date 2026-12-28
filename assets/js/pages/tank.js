@@ -770,8 +770,9 @@ function populateTankGallery(gallery) {
     const viewLabels = {
         image_1: 'Front View',
         image_2: 'Rear View',
-        image_3: 'Side View',
-        image_4: 'Top View'
+        image_3: 'Left Side View',
+        image_4: 'Top View',
+        image_5: 'Right Side View'
     };
 
     // Read every image_N entry from the JSON, in numeric order
