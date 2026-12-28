@@ -24,6 +24,7 @@ class ModelLoader {
         this.modelCache = { sd: null, hd: null };
         this.localModel = null;
         this.swapModel = null;
+        this.tankList = [];
         this.baseQuality = 'sd';
         this.qualityOptions = [
             {
@@ -2414,6 +2415,7 @@ class ModelLoader {
         try {
             const tanksResponse = await fetch('https://raw.githubusercontent.com/HEATLabs/HEAT-Labs-Configs/refs/heads/main/tanks.json');
             const tanksData = await tanksResponse.json();
+            this.tankList = tanksData;
 
             try {
                 const tank = tanksData.find(t => t.id.toString() === id.toString());
@@ -2563,6 +2565,7 @@ class ModelLoader {
         this.updateShadowCasting();
         this.applyEnvIntensity();
         if (wasXray) this.toggleXRay();
+        this.dev?.fillDonors?.();
 
         this.renderer.render(this.scene, this.camera);
     }
@@ -2574,8 +2577,8 @@ class ModelLoader {
         return glb.scene;
     }
 
-    // Shows the loading overlay around a local file job and reports failures
-    async runLocalJob(file, job) {
+    // Shows the loading overlay around a Dev Mode model job and reports failures
+    async runModelJob(name, job) {
         if (this.isSwitchingQuality || this.isSwitchingEnvironment || this.isCapturing || !this.model) return;
 
         this.isSwitchingQuality = true;
@@ -2583,20 +2586,20 @@ class ModelLoader {
         this.updateEnvironmentButton();
 
         try {
-            this.showQualityLoadingState('Local');
+            this.showQualityLoadingState(name);
             await this.waitForOverlay();
 
             const start = performance.now();
             await job();
             this.loadTimes.local = performance.now() - start;
 
-            this.devLog('Local model loaded', `${file.name}, ${(file.size / 1048576).toFixed(2)} MB`);
+            this.devLog('Model loaded', name);
             await this.waitForNextFrame();
             this.hideQualityLoadingState();
         } catch (error) {
-            console.error('Error loading local model:', error);
-            this.devLog('Local model failed', `${file.name}\n${error?.message || error}`);
-            this.showQualityLoadingError(error?.userMessage || 'Failed to load local model');
+            console.error('Error loading model:', error);
+            this.devLog('Model failed', `${name}\n${error?.message || error}`);
+            this.showQualityLoadingError(error?.userMessage || 'Failed to load model');
         } finally {
             this.isSwitchingQuality = false;
             this.updateQualityButton();
@@ -2606,7 +2609,7 @@ class ModelLoader {
 
     // Previews a whole GLB from disk
     loadLocalModel(file) {
-        return this.runLocalJob(file, async () => {
+        return this.runModelJob('Local', async () => {
             const model = this.centerModel(await this.parseLocalFile(file));
             const previous = this.localModel?.model;
             this.localModel = { name: file.name, bytes: file.size, model };
@@ -2615,14 +2618,30 @@ class ModelLoader {
         });
     }
 
-    // Puts the turret and gun from a GLB on disk
-    swapTurret(file) {
-        return this.runLocalJob(file, async () => {
-            const donor = await this.parseLocalFile(file);
+    // Find donor turrets
+    getTurretDonors() {
+        const key = this.baseQuality === 'hd' ? 'modelHD' : 'modelSD';
+        const baseUrl = this.baseQuality === 'hd' ? this.modelPathHD : this.modelPathSD;
+        return this.tankList
+            .filter(t => t.id.toString() !== this.tankId.toString() &&
+                !this.isPlaceholderModel(t[key]) && t[key] !== baseUrl)
+            .map(t => ({ id: t.id.toString(), name: t.name, url: t[key] }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    // Puts another tank's turret and gun onto the hull being viewed
+    swapTurret(id) {
+        const tank = this.getTurretDonors().find(t => t.id === id);
+        if (!tank) return;
+
+        return this.runModelJob(tank.name, async () => {
+            const glb = await this.loadGLB(tank.url, (xhr) => this.updateQualityProgress(xhr));
             const base = this.modelCache[this.baseQuality];
-            const { model, turret } = this.buildTurretSwap(base, donor);
+            const { model, turret } = this.buildTurretSwap(base, glb.scene);
+            const entry = performance.getEntriesByName(new URL(tank.url, location.href).href).pop();
+            const bytes = entry ? entry.encodedBodySize || entry.transferSize : 0;
             const previous = this.swapModel?.turret;
-            this.swapModel = { name: file.name, bytes: file.size, model, turret };
+            this.swapModel = { name: tank.name, bytes, model, turret };
             this.showModel(model, 'swap');
             if (previous) this.disposeModel(previous);
         });
@@ -2633,7 +2652,7 @@ class ModelLoader {
         const baseRig = this.setupTurretRig(base);
         const donorRig = this.setupTurretRig(donor);
         if (!baseRig?.turret || !donorRig?.turret) {
-            const error = new Error(`No turret node found in the ${baseRig?.turret ? 'local' : 'current'} model`);
+            const error = new Error(`No turret node found in the ${baseRig?.turret ? 'selected' : 'current'} model`);
             error.userMessage = error.message;
             throw error;
         }
@@ -4263,7 +4282,22 @@ class ModelLoader {
             button(d.localBox, label, () => input.click());
         };
         fileButton('Load local model', file => this.loadLocalModel(file));
-        fileButton('Swap turret & gun', file => this.swapTurret(file));
+
+        const donorSelect = make('select', d.localBox);
+        donorSelect.setAttribute('aria-label', 'Swap turret and gun');
+        d.fillDonors = () => {
+            donorSelect.textContent = '';
+            make('option', donorSelect, {
+                value: '', textContent: `Swap turret & gun (${this.baseQuality.toUpperCase()})`
+            });
+            this.getTurretDonors().forEach(t => make('option', donorSelect, { value: t.id, textContent: t.name }));
+        };
+        d.fillDonors();
+        donorSelect.addEventListener('change', () => {
+            const id = donorSelect.value;
+            donorSelect.value = '';
+            if (id) this.swapTurret(id);
+        });
 
         // Lighting editor
         const lighting = section('Lighting editor');
