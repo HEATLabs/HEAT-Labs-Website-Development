@@ -2463,8 +2463,8 @@ class ModelLoader {
 
     isPlaceholderModel(url) {
         if (!url) return true;
-        const file = url.split('?')[0].split('#')[0].split('/').pop().toLowerCase();
-        return file === 'placeholder.glb';
+        const path = url.split('?')[0].split('#')[0].toLowerCase();
+        return path.includes('/models/placeholder/');
     }
 
     hasHDModel() {
