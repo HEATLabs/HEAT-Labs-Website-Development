@@ -1,1 +1,443 @@
-/* PLACEHOLDER */
+/* game-tracker.css */
+.global-stats-section {
+    margin-bottom: 2.5rem;
+}
+
+.global-stats-header {
+    text-align: center;
+    margin-bottom: 1.5rem;
+}
+
+.global-stats-header h2 {
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.global-stats-subtitle {
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+}
+
+.global-stats-grid-row1 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+}
+
+.global-stats-grid-row2 {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1rem;
+}
+
+.global-stat-card {
+    background-color: var(--card-bg);
+    border-radius: 1rem;
+    border: 1px solid var(--border-color);
+    padding: 1.25rem;
+    text-align: center;
+    position: relative;
+}
+
+.global-stat-card:hover {
+    box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.1);
+}
+
+.global-stat-icon {
+    font-size: 1.5rem;
+    margin-bottom: 0.5rem;
+    color: var(--accent-color, #ff8300);
+}
+
+.global-stat-value {
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.global-stat-label {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-top: 0.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+}
+
+.global-charts-section {
+    margin-bottom: 2.5rem;
+}
+
+.global-charts-header {
+    text-align: center;
+    margin-bottom: 1.5rem;
+}
+
+.global-charts-header h3 {
+    font-size: 1.25rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.charts-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+}
+
+.chart-container {
+    background-color: var(--card-bg);
+    border-radius: 1rem;
+    border: 1px solid var(--border-color);
+    padding: 1.25rem;
+}
+
+.chart-container h4 {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 0.75rem;
+    text-align: center;
+}
+
+.chart-container canvas {
+    width: 100% !important;
+    height: auto !important;
+    max-height: 200px;
+}
+
+.global-single-table-section {
+    background-color: var(--card-bg);
+    border-radius: 1rem;
+    border: 1px solid var(--border-color);
+    padding: 1.25rem;
+    margin-top: 2rem;
+}
+
+.global-single-table-section .table-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 1rem;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.global-single-table-section .table-header h3 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0;
+}
+
+.stat-dropdown-container {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.stat-dropdown-container label {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.stat-dropdown-select {
+    padding: 0.5rem 2rem 0.5rem 1rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-tertiary);
+    color: var(--text-primary);
+    font-size: 0.9rem;
+    font-weight: 500;
+    cursor: pointer;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23666' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    transition: all 0.2s ease;
+    min-width: 160px;
+}
+
+.stat-dropdown-select:hover {
+    border-color: var(--accent-color, #ff8300);
+}
+
+.stat-dropdown-select:focus {
+    outline: none;
+    border-color: var(--accent-color, #ff8300);
+    box-shadow: 0 0 0 3px rgba(255, 131, 0, 0.15);
+}
+
+.stat-dropdown-select option {
+    background-color: var(--card-bg);
+    color: var(--text-primary);
+}
+
+.stat-dropdown-select option:hover,
+.stat-dropdown-select option:checked {
+    background-color: var(--accent-color, #ff8300);
+    color: #fff;
+}
+
+.table-wrapper {
+    overflow-x: auto;
+}
+
+.records-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+
+.records-table thead {
+    background-color: var(--bg-tertiary);
+}
+
+.records-table th {
+    padding: 0.75rem 1rem;
+    text-align: left;
+    font-weight: 600;
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    border-bottom: 2px solid var(--border-color);
+}
+
+.records-table td {
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--border-color);
+    color: var(--text-primary);
+}
+
+.records-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.records-table tbody tr:hover {
+    background-color: var(--bg-tertiary);
+}
+
+@media (max-width: 1200px) {
+    .global-stats-grid-row1 {
+        grid-template-columns: repeat(3, 1fr);
+    }
+
+    .global-stats-grid-row2 {
+        grid-template-columns: repeat(4, 1fr);
+    }
+}
+
+@media (max-width: 992px) {
+    .charts-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .global-stats-grid-row1 {
+        grid-template-columns: repeat(3, 1fr);
+    }
+
+    .global-stats-grid-row2 {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .global-single-table-section .table-header {
+        flex-direction: column;
+        align-items: stretch;
+        text-align: center;
+    }
+
+    .stat-dropdown-container {
+        justify-content: center;
+    }
+
+    .stat-dropdown-select {
+        min-width: 100%;
+    }
+}
+
+@media (max-width: 768px) {
+    .global-stats-grid-row1 {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 0.75rem;
+    }
+
+    .global-stats-grid-row2 {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 0.75rem;
+    }
+
+    .global-stat-value {
+        font-size: 1.25rem;
+    }
+
+    .records-table {
+        font-size: 0.8rem;
+    }
+
+    .records-table th,
+    .records-table td {
+        padding: 0.5rem 0.75rem;
+    }
+
+    .global-single-table-section .table-header {
+        flex-direction: column;
+        align-items: stretch;
+        text-align: center;
+    }
+
+    .stat-dropdown-container {
+        justify-content: center;
+        flex-wrap: wrap;
+    }
+
+    .stat-dropdown-select {
+        min-width: 200px;
+    }
+}
+
+@media (max-width: 480px) {
+    .global-stats-grid-row1 {
+        grid-template-columns: 1fr 1fr;
+        gap: 0.5rem;
+    }
+
+    .global-stats-grid-row2 {
+        grid-template-columns: 1fr 1fr;
+        gap: 0.5rem;
+    }
+
+    .global-stat-card {
+        padding: 0.75rem;
+    }
+
+    .global-stat-value {
+        font-size: 1rem;
+    }
+
+    .global-stat-icon {
+        font-size: 1.25rem;
+    }
+
+    .records-table {
+        font-size: 0.7rem;
+    }
+
+    .records-table th,
+    .records-table td {
+        padding: 0.3rem 0.5rem;
+    }
+
+    .global-single-table-section {
+        padding: 0.75rem;
+    }
+
+    .stat-dropdown-select {
+        min-width: 100%;
+        font-size: 0.8rem;
+        padding: 0.4rem 1.75rem 0.4rem 0.75rem;
+    }
+}
+
+.last-updated-text {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    margin-top: 0.5rem;
+    opacity: 0.8;
+}
+
+.last-updated-text i {
+    margin-right: 0.4rem;
+}
+
+.global-last-updated {
+    margin-top: 0.5rem;
+}
+
+/* Tracker additions */
+.tracker-status {
+    text-align: center;
+    padding: 3rem 1rem;
+    color: var(--text-secondary);
+}
+
+.tracker-status[hidden] {
+    display: none;
+}
+
+.tracker-status.error {
+    color: #e74c3c;
+}
+
+.global-stats-section .global-stats-grid {
+    margin-bottom: 1rem;
+}
+
+.global-stat-value {
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.chart-container {
+    min-width: 0;
+}
+
+.chart-container.wide {
+    grid-column: 1 / -1;
+}
+
+.tracker-canvas {
+    position: relative;
+    height: 260px;
+}
+
+.type-badge {
+    border: 1px solid;
+    border-radius: 999px;
+    padding: 0.15rem 0.6rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.timeline-help {
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    text-align: center;
+}
+
+.timeline-legend {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+}
+
+.timeline-scroll {
+    overflow-x: auto;
+}
+
+.timeline-canvas {
+    position: relative;
+    height: 200px;
+    min-width: 900px;
+}
+
+.tracker-note {
+    color: var(--text-secondary);
+    font-size: 0.85rem;
+    text-align: center;
+    margin-top: 1rem;
+}
