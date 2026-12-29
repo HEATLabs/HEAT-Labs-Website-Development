@@ -93,6 +93,26 @@
 	flex-grow: 1;
 }
 
+/* Option Card Buttons */
+.option-buttons {
+	display: flex;
+	gap: 0.75rem;
+	width: 100%;
+}
+
+.option-buttons .btn-outline {
+	flex: 1;
+	text-align: center;
+	justify-content: center;
+	white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+	.option-buttons {
+		flex-direction: column;
+	}
+}
+
 .donation-methods {
 	display: flex;
 	flex-direction: column;
