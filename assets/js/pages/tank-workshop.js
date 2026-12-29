@@ -258,6 +258,14 @@ class ModelLoader {
             .sort((a, b) => a.name.localeCompare(b.name));
         if (!this.tanks.length) throw new Error('No SD models in tanks.json');
         Object.values(this.dropdowns).forEach(d => this.fillDropdown(d));
+        this.updateComboCount();
+    }
+
+    // Every hull x turret x gun. Tanks sharing a model file count once
+    updateComboCount() {
+        const models = new Set(this.tanks.map(t => t.url)).size;
+        const total = models ** PARTS.length;
+        this.comboCount.textContent = `${total.toLocaleString('en-US')} unique combination${total === 1 ? '' : 's'}`;
     }
 
     async loadPart(id) {
@@ -358,6 +366,10 @@ class ModelLoader {
             </div>`);
         this.setupScreenshotBar(left);
 
+        const top = add('ws-top');
+        this.comboCount = top;
+        this.watchHeader();
+
         const center = add('ws-center');
         PARTS.forEach(([key, label]) => this.createDropdown(center, key, label));
         const random = document.createElement('button');
@@ -384,7 +396,7 @@ class ModelLoader {
         this.scaleBtn = button('', 'UI scaling', () => this.setUIScale((this.uiScaleIndex + 1) % this.uiScales.length));
         this.fullscreenBtn = button('<i class="fas fa-expand"></i>', 'Enter fullscreen', () => this.toggleFullscreen());
 
-        this.ui = [left, center, right];
+        this.ui = [left, top, center, right];
         this.updateCameraModeButton();
         let saved = 0;
         try { saved = Number(localStorage.getItem('mv-ui-scale')) || 0; } catch (err) { /* storage blocked */ }
@@ -392,6 +404,35 @@ class ModelLoader {
 
         document.addEventListener('click', e => this.closeMenus(e.target));
         document.addEventListener('keydown', e => { if (e.key === 'Escape') this.closeMenus(); });
+    }
+
+    // Keeps top UI below the site header, whatever its height
+    watchHeader() {
+        let header = null;
+        const update = () => {
+            const fullscreen = document.fullscreenElement || document.webkitFullscreenElement;
+            const overlap = header && fullscreen !== this.container
+                ? Math.max(0, header.getBoundingClientRect().bottom - this.container.getBoundingClientRect().top)
+                : 0;
+            this.container.style.setProperty('--ws-header-h', `${overlap}px`);
+        };
+        const sizes = new ResizeObserver(update);
+        sizes.observe(this.container);
+
+        const find = () => {
+            header = document.querySelector('.navbar');
+            if (!header) return false;
+            sizes.observe(header);
+            update();
+            return true;
+        };
+        // The header may be added to the page after this script runs
+        if (!find()) {
+            const added = new MutationObserver(() => { if (find()) added.disconnect(); });
+            added.observe(document.body, { childList: true, subtree: true });
+        }
+        document.addEventListener('fullscreenchange', update);
+        document.addEventListener('webkitfullscreenchange', update);
     }
 
     createDropdown(parent, key, label) {
