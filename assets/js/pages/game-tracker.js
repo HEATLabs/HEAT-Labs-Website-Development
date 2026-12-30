@@ -1,10 +1,13 @@
 /* game-tracker.js */
 const TYPES = {
+    'IPT': { color: '#ff6fb5', icon: 'fa-user-secret', label: 'Internal Playtest', playtest: true },
+    'FnF': { color: '#7f8cff', icon: 'fa-user-group', label: 'Friends & Family', playtest: true },
+    'OAT': { color: '#16c5b5', icon: 'fa-door-open', label: 'Open Alpha', playtest: true },
     'Release': { color: '#2ecc71', icon: 'fa-rocket' },
     'Update': { color: '#3498db', icon: 'fa-circle-up' },
     'Patch': { color: '#9b59b6', icon: 'fa-wrench' },
     'Hot-Fix': { color: '#e74c3c', icon: 'fa-fire' },
-    'CBT': { color: '#f1c40f', icon: 'fa-flask' }
+    'CBT': { color: '#f1c40f', icon: 'fa-flask', label: 'Closed Beta', playtest: true }
 };
 const DAY = 86400000;
 
@@ -33,7 +36,17 @@ class GameTracker {
         this.render();
         document.getElementById('typeSelect').addEventListener('change', e => this.renderRows(e.target.value));
         if (typeof Chart !== 'undefined') {
+            document.querySelector('.timeline-help').textContent =
+                'Drag the timeline to see earlier builds';
             this.renderCharts();
+            this.enableDrag();
+            const canvas = document.getElementById('historyChart');
+            canvas.addEventListener('pointermove', e => this.hover(e));
+            canvas.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') this.hover(e); });
+            canvas.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') this.hideTooltip(); });
+            window.addEventListener('scroll', () => this.hideTooltip(), { capture: true, passive: true });
+            window.addEventListener('resize', () => this.hideTooltip());
+            document.addEventListener('pointerdown', e => { if (e.target.id !== 'historyChart') this.hideTooltip(); });
             new MutationObserver(() => this.renderCharts())
                 .observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
         }
@@ -58,9 +71,12 @@ class GameTracker {
         for (const entry of data.hashes[name]) {
             const time = this.parseDate(entry.build_date);
             if (time === null) continue;
-            const known = versions.get(entry.version_name);
+            const unversioned = !entry.version_name || entry.version_name === 'N/A';
+            const key = unversioned ? `build-${entry.content_hash || time}` : entry.version_name;
+            const version = unversioned ? 'Unversioned' : entry.version_name;
+            const known = versions.get(key);
             if (!known || time < known.time) {
-                versions.set(entry.version_name, { version: entry.version_name, type: entry.type || 'Other', hash: entry.content_hash || '', time });
+                versions.set(key, { version, type: entry.type || 'Other', hash: entry.content_hash || '', time });
             }
         }
         this.history = [...versions.values()].sort((a, b) => a.time - b.time);
@@ -88,23 +104,17 @@ class GameTracker {
         return div.innerHTML;
     }
 
-    formatDate(time) {
-        return new Date(time).toLocaleString('en-GB', {
-            day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC'
-        }) + ' UTC';
-    }
-
     size(value) {
         return value ? `${value.toFixed(2)} GB` : 'N/A';
     }
 
     typeInfo(type) {
-        return TYPES[type] || { color: '#95a5a6', icon: 'fa-tag' };
+        return { color: '#95a5a6', icon: 'fa-tag', label: type, playtest: false, ...TYPES[type] };
     }
 
     badge(type) {
-        const { color } = this.typeInfo(type);
-        return `<span class="type-badge" style="color:${color};border-color:${color}">${this.escape(type)}</span>`;
+        const { color, icon, label } = this.typeInfo(type);
+        return `<span class="type-badge" style="color:${color};border-color:${color}"><i class="fas ${icon}" aria-hidden="true"></i>${this.escape(label)}</span>`;
     }
 
     setText(id, value) {
@@ -128,7 +138,7 @@ class GameTracker {
 
         // Stat cards
         this.setText('statLatestVersion', latest.version);
-        this.setText('statLatestType', latest.type);
+        this.setText('statLatestType', this.typeInfo(latest.type).label);
         this.setText('statCombined', this.size(download && installed ? download + installed : 0));
         this.setText('statVersionsLogged', history.length);
         this.setText('statAverageGap', average);
@@ -149,7 +159,7 @@ class GameTracker {
         // Type dropdown options
         const select = document.getElementById('typeSelect');
         select.innerHTML = `<option value="all">All Types</option>` +
-            this.types.map(type => `<option>${this.escape(type)}</option>`).join('');
+            this.types.map(type => `<option value="${this.escape(type)}">${this.escape(this.typeInfo(type).label)}</option>`).join('');
 
         this.renderRows('all');
     }
@@ -176,11 +186,106 @@ class GameTracker {
     }
 
     // Versions placed by build date
+    positions() {
+        let x = 0;
+        return this.history.map(item => (x += item.gap === null ? 0 : 80 + Math.sqrt(item.gap) * 4));
+    }
+
+    // HTML tooltip on <body>
+    showTooltip(chart, index) {
+        if (!this.tip) {
+            this.tip = document.createElement('div');
+            this.tip.className = 'tracker-tooltip';
+            document.body.appendChild(this.tip);
+        }
+        const item = this.history[index];
+        const { color, label } = this.typeInfo(item.type);
+        this.tip.style.borderColor = color;
+        this.tip.innerHTML = `
+            <strong>${this.escape(item.version)}</strong>
+            <span style="color:${color}">${this.escape(label)}</span>
+            <span>${this.formatDate(item.time)}</span>
+            <span>${item.gap === null ? 'First tracked version' : `${item.gap.toFixed(1)} days after the previous version`}</span>`;
+
+        const rect = chart.canvas.getBoundingClientRect();
+        const point = chart.getDatasetMeta(0).data[index];
+        const x = rect.left + point.x * (rect.width / chart.width);
+        const y = rect.top + point.y * (rect.height / chart.height);
+        const { offsetWidth: width, offsetHeight: height } = this.tip;
+        const maxLeft = document.documentElement.clientWidth - width - 8;
+        const top = y - height - 14;
+        this.tip.style.left = `${Math.max(8, Math.min(x - width / 2, maxLeft))}px`;
+        this.tip.style.top = `${top < 8 ? y + 14 : top}px`;
+        this.tip.classList.add('visible');
+    }
+
+    // Click and hold to pan
+    enableDrag() {
+        const scroller = document.querySelector('.timeline-scroll');
+        scroller.tabIndex = 0;
+        let startX = 0;
+        let startScroll = 0;
+
+        scroller.addEventListener('pointerdown', e => {
+            if (e.pointerType === 'touch' || e.button !== 0) return;
+            e.preventDefault();
+            this.dragging = true;
+            startX = e.clientX;
+            startScroll = scroller.scrollLeft;
+            scroller.setPointerCapture(e.pointerId);
+            scroller.classList.add('dragging');
+            this.hideTooltip();
+        });
+        scroller.addEventListener('pointermove', e => {
+            if (this.dragging) scroller.scrollLeft = startScroll - (e.clientX - startX);
+        });
+        const stop = () => {
+            if (!this.dragging) return;
+            this.dragging = false;
+            scroller.classList.remove('dragging');
+            this.hideTooltip();
+        };
+        scroller.addEventListener('pointerup', stop);
+        scroller.addEventListener('pointercancel', stop);
+        scroller.addEventListener('lostpointercapture', stop);
+    }
+
+    // Finds the dot under the cursor from on-screen coordinates
+    hover(e) {
+        const chart = this.charts[0];
+        if (!chart || this.dragging) return;
+        const rect = chart.canvas.getBoundingClientRect();
+        const scale = rect.width / chart.width;
+        const distances = chart.getDatasetMeta(0).data.map(point => Math.abs(rect.left + point.x * scale - e.clientX));
+        const index = distances.indexOf(Math.min(...distances));
+        if (distances[index] > 40) return this.hideTooltip();
+        if (index === this.hovered) return;
+        this.hovered = index;
+        chart.setActiveElements([{ datasetIndex: 0, index }]);
+        chart.update('none');
+        this.showTooltip(chart, index);
+    }
+
+    hideTooltip() {
+        if (this.hovered == null) return;
+        this.hovered = null;
+        this.tip.classList.remove('visible');
+        this.charts.forEach(chart => {
+            chart.setActiveElements([]);
+            chart.update('none');
+        });
+    }
+
+    // Versions placed in date order
     timeline() {
         const styles = getComputedStyle(document.body);
         const text = styles.getPropertyValue('--text-primary').trim() || '#999';
         const muted = styles.getPropertyValue('--text-secondary').trim() || '#999';
+        const card = styles.getPropertyValue('--card-bg').trim() || '#fff';
         const history = this.history;
+        const positions = this.positions();
+        const canvas = document.getElementById('historyChart');
+        canvas.parentElement.style.minWidth = `${Math.max(900, positions.at(-1) + 100)}px`;
 
         const labels = {
             id: 'timelineLabels',
@@ -202,7 +307,7 @@ class GameTracker {
                     ctx.fillText(history[i].version, point.x, point.y + side * 52);
                     ctx.fillStyle = muted;
                     ctx.font = '11px sans-serif';
-                    ctx.fillText(new Date(history[i].time).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' }),
+                    ctx.fillText(new Date(history[i].time).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit', timeZone: 'UTC' }),
                         point.x, point.y + side * 67);
                     if (i) {
                         ctx.fillStyle = text;
@@ -213,39 +318,30 @@ class GameTracker {
             }
         };
 
-        this.charts.push(new Chart(document.getElementById('historyChart'), {
+        this.charts.push(new Chart(canvas, {
             type: 'line',
             data: {
                 datasets: [{
-                    data: history.map(item => ({ x: item.time, y: 0 })),
+                    data: positions.map(x => ({ x, y: 0 })),
                     borderColor: 'rgba(255, 131, 0, 0.7)',
                     borderWidth: 3,
                     pointRadius: 7,
                     pointHoverRadius: 9,
                     pointHitRadius: 20,
-                    pointBackgroundColor: history.map(item => this.typeInfo(item.type).color),
-                    pointBorderWidth: 0
+                    pointBackgroundColor: history.map(item => this.typeInfo(item.type).playtest ? card : this.typeInfo(item.type).color),
+                    pointBorderColor: history.map(item => this.typeInfo(item.type).color),
+                    pointBorderWidth: 3,
+                    pointHoverBorderWidth: 3
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
                 layout: { padding: { left: 30, right: 30 } },
-                interaction: {
-                    mode: 'nearest',
-                    axis: 'x',
-                    intersect: false
-                },
+                events: [],
                 plugins: {
                     legend: { display: false },
-                    tooltip: {
-                        displayColors: false,
-                        callbacks: {
-                            title: items => `${history[items[0].dataIndex].version} (${history[items[0].dataIndex].type})`,
-                            label: item => this.formatDate(history[item.dataIndex].time),
-                            afterLabel: item => item.dataIndex ? `${history[item.dataIndex].gap.toFixed(1)} days after the previous version` : 'First tracked version'
-                        }
-                    }
+                    tooltip: { enabled: false }
                 },
                 scales: {
                     x: { type: 'linear', display: false, bounds: 'data' },
@@ -257,9 +353,14 @@ class GameTracker {
     }
 
     renderCharts() {
+        const scroller = document.querySelector('.timeline-scroll');
+        const first = !this.charts.length;
+        const position = scroller.scrollLeft;
+        this.hideTooltip();
         this.charts.forEach(chart => chart.destroy());
         this.charts = [];
         this.timeline();
+        scroller.scrollLeft = first ? scroller.scrollWidth : position;
     }
 }
 

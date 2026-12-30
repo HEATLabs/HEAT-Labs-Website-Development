@@ -441,3 +441,52 @@
     text-align: center;
     margin-top: 1rem;
 }
+
+.type-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.timeline-canvas canvas {
+    height: 100% !important;
+}
+
+/* Floating chart tooltip */
+.tracker-tooltip {
+    position: fixed;
+    z-index: 10000;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    max-width: calc(100vw - 16px);
+    padding: 0.6rem 0.8rem;
+    border: 1px solid;
+    border-radius: 0.5rem;
+    background: var(--card-bg, #222);
+    color: var(--text-primary, #fff);
+    box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.3);
+    font-size: 0.8rem;
+    pointer-events: none;
+    visibility: hidden;
+}
+
+.tracker-tooltip.visible {
+    visibility: visible;
+}
+
+/* Drag to pan */
+.timeline-scroll {
+    cursor: grab;
+    user-select: none;
+    scrollbar-width: none;
+}
+
+.timeline-scroll::-webkit-scrollbar {
+    display: none;
+}
+
+.timeline-scroll.dragging,
+.timeline-scroll.dragging canvas {
+    cursor: grabbing !important;
+}
