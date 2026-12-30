@@ -1,6 +1,7 @@
 // Tank Workshop
 const TANKS_URL = 'https://raw.githubusercontent.com/HEATLabs/HEAT-Labs-Configs/refs/heads/main/tanks.json';
 const PARTS = [['hull', 'Hull'], ['turret', 'Turret'], ['gun', 'Gun']];
+const COMBO_PARAM = 'tanks';
 
 class ModelLoader {
     constructor(containerId) {
@@ -238,7 +239,7 @@ class ModelLoader {
             this.animate();
             await this.fetchTanks();
             await hdri;
-            await this.randomize(true);
+            await this.loadInitialBuild();
             this.hideLoadingState();
             this.ui.forEach(el => el.classList.remove('mv-ui--hidden'));
         } catch (error) {
@@ -295,7 +296,77 @@ class ModelLoader {
         this.controls.target.set(0, model.position.y + 0.3, 0);
         this.initialTarget = this.controls.target.clone();
         this.updateDropdowns();
+        this.updateURL();
         this.renderer.render(this.scene, this.camera);
+    }
+
+    // URL combination
+    getURLChoice() {
+        const value = new URLSearchParams(window.location.search).get(COMBO_PARAM);
+        const ids = value ? value.split(',').map(id => id.trim()) : [];
+        if (ids.length !== PARTS.length) return null;
+        if (!ids.every(id => this.tanks.some(t => t.id === id))) return null;
+        return Object.fromEntries(PARTS.map(([key], i) => [key, ids[i]]));
+    }
+
+    // Keep the address bar
+    updateURL() {
+        const url = new URL(window.location.href);
+        url.searchParams.delete(COMBO_PARAM);
+        const others = url.searchParams.toString();
+        const combo = `${COMBO_PARAM}=${PARTS.map(([key]) => encodeURIComponent(this.choice[key])).join(',')}`;
+        url.search = others ? `${others}&${combo}` : combo;
+        window.history.replaceState(window.history.state, '', url);
+    }
+
+    // Show the shared combination
+    async loadInitialBuild() {
+        const shared = this.getURLChoice();
+        if (shared) {
+            try {
+                await this.runBuild(() => this.build(shared), true);
+                return;
+            } catch (error) {
+                console.warn('Could not load the shared combination:', error.message);
+            }
+        }
+        await this.randomize(true);
+    }
+
+    async copyShareLink() {
+        if (!this.model) return;
+        this.updateURL();
+        const copied = await this.copyText(window.location.href);
+
+        const btn = this.shareBtn;
+        btn.innerHTML = `<i class="fas ${copied ? 'fa-check' : 'fa-xmark'}"></i>`;
+        btn.dataset.mvTip = copied ? 'Link copied!' : 'Copy failed, use the address bar';
+        clearTimeout(this.shareTimer);
+        this.shareTimer = setTimeout(() => this.resetShareButton(), 2000);
+    }
+
+    resetShareButton() {
+        this.shareBtn.innerHTML = '<i class="fas fa-share-nodes"></i>';
+        this.shareBtn.dataset.mvTip = 'Share Combination';
+    }
+
+    async copyText(text) {
+        try {
+            await navigator.clipboard.writeText(text);
+            return true;
+        } catch (err) {
+            // Fallback for non HTTPS pages and older browsers
+            const area = document.createElement('textarea');
+            area.value = text;
+            area.setAttribute('readonly', '');
+            area.style.cssText = 'position:absolute;opacity:0;pointer-events:none;';
+            this.container.appendChild(area);
+            area.select();
+            let ok = false;
+            try { ok = document.execCommand('copy'); } catch (e) { /* not supported */ }
+            area.remove();
+            return ok;
+        }
     }
 
     randomChoice() {
@@ -392,6 +463,8 @@ class ModelLoader {
             right.appendChild(b);
             return b;
         };
+        this.shareBtn = button('', 'Share Combination', () => this.copyShareLink());
+        this.resetShareButton();
         this.cameraModeBtn = button('', 'Free Cam', () => this.toggleCameraMode());
         this.scaleBtn = button('', 'UI scaling', () => this.setUIScale((this.uiScaleIndex + 1) % this.uiScales.length));
         this.fullscreenBtn = button('<i class="fas fa-expand"></i>', 'Enter fullscreen', () => this.toggleFullscreen());
