@@ -7,6 +7,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const agentIdMeta = document.querySelector('meta[name="agent-id"]');
     const agentId = agentIdMeta ? agentIdMeta.content : null;
 
+    initializeAgentTabs();
+
     // Fetch and display view count
     fetchViewCount().then(views => {
         displayViewCounter(views);
@@ -15,11 +17,39 @@ document.addEventListener('DOMContentLoaded', function() {
     // If agent ID is specified, fetch and populate agent data
     if (agentId) {
         fetchAgentData(agentId);
+    } else {
+        hideHeroLoading();
     }
 
     // Initialize any interactive elements specific to agent pages
     initializeAgentPageElements();
 });
+
+// Tab switching, same behaviour as the tank page
+function initializeAgentTabs() {
+    const buttons = document.querySelectorAll('.agent-tab-btn');
+    const panels = document.querySelectorAll('.agent-tab-panel');
+
+    const activate = tabId => {
+        if (!Array.from(buttons).some(button => button.dataset.tab === tabId)) return;
+        buttons.forEach(button => button.classList.toggle('active', button.dataset.tab === tabId));
+        panels.forEach(panel => panel.classList.toggle('active', panel.id === tabId));
+    };
+
+    buttons.forEach(button => {
+        button.addEventListener('click', () => {
+            activate(button.dataset.tab);
+            history.replaceState(null, '', `#${button.dataset.tab}`);
+        });
+    });
+
+    window.addEventListener('hashchange', () => activate(window.location.hash.substring(1)));
+    activate(window.location.hash.substring(1));
+}
+
+function hideHeroLoading() {
+    document.querySelector('.agent-hero-loading')?.classList.add('is-hidden');
+}
 
 async function fetchViewCount() {
     try {
@@ -191,6 +221,7 @@ async function fetchAgentData(agentId) {
 
         if (!agent) {
             console.error('Agent not found with ID:', agentId);
+            hideHeroLoading();
             return;
         }
 
@@ -224,6 +255,7 @@ async function fetchAgentData(agentId) {
 
     } catch (error) {
         console.error('Error fetching agent data:', error);
+        hideHeroLoading();
     }
 }
 
@@ -375,7 +407,8 @@ function populateCompatibleTanks(tanks) {
     });
 
     // Update tank count in header
-    const tankCountSpan = document.querySelector('.agent-header .agent-meta span:nth-child(2)');
+    const tankCountSpan = document.querySelector('.agent-tank-count') ||
+        document.querySelector('.agent-header .agent-meta span:nth-child(2)');
     if (tankCountSpan) {
         tankCountSpan.innerHTML = `<i class="fas fa-users mr-1"></i> Number of Tanks: ${tanks.length}`;
     }
@@ -389,30 +422,39 @@ function updateAgentPageElements(agent) {
     const twitterTitle = document.querySelector('meta[name="twitter:title"]');
     if (twitterTitle) twitterTitle.content = `HEAT Labs - ${agent.name}`;
 
-    // Update agent header information
-    const agentHeader = document.querySelector('.agent-header');
-    if (agentHeader) {
-        const statusBadge = agentHeader.querySelector('.agent-status-badge');
-        if (statusBadge && agent.status) {
-            statusBadge.textContent = agent.status;
-        }
+    // Update header information
+    const statusBadge = document.querySelector('.agent-status-badge');
+    if (statusBadge && agent.status) {
+        statusBadge.textContent = agent.status;
+    }
 
-        const agentTitle = agentHeader.querySelector('.agent-title');
-        if (agentTitle) {
-            agentTitle.textContent = agent.name;
-        }
+    const agentTitle = document.querySelector('.agent-title');
+    if (agentTitle) {
+        agentTitle.textContent = agent.name;
+    }
 
-        const agentDescription = agentHeader.querySelector('.agent-description');
-        if (agentDescription) {
-            agentDescription.textContent = agent.story || agent.description;
-        }
+    // New pages show the story in the tab, older pages show it in the header
+    const story = document.querySelector('.agent-story-text') ||
+        document.querySelector('.agent-header .agent-description');
+    if (story) {
+        story.textContent = agent.story || agent.description || 'Story coming soon.';
     }
 
     // Update agent image
-    const agentImage = document.querySelector('.agent-image img');
-    if (agentImage) {
+    const agentImage = document.querySelector('.agent-hero-image') ||
+        document.querySelector('.agent-image img');
+    if (agentImage && agent.image) {
+        agentImage.onload = () => {
+            const backdrop = document.querySelector('.agent-hero-backdrop');
+            if (backdrop) backdrop.src = agentImage.src;
+            hideHeroLoading();
+            initializeImageGallery();
+        };
+        agentImage.onerror = hideHeroLoading;
         agentImage.src = agent.image;
         agentImage.alt = agent.name;
+    } else {
+        hideHeroLoading();
     }
 
     // Update sidebar quick facts
@@ -446,6 +488,11 @@ function initializeImageGallery() {
 
     // Collect all images from the page that should be in the gallery
     const galleryImages = [];
+
+    const heroImage = document.querySelector('.agent-hero-image');
+    if (heroImage && !heroImage.src.includes('imagecomingsoon.webp')) {
+        galleryImages.push({ src: heroImage.src, alt: heroImage.alt, caption: '' });
+    }
 
     // Add main content images
     document.querySelectorAll('.agent-image img').forEach(img => {
@@ -485,6 +532,11 @@ function initializeImageGallery() {
             }
         }
     });
+
+    // Drop duplicates (the hero image is often in the gallery too)
+    const unique = [...new Map(galleryImages.map(item => [item.src, item])).values()];
+    galleryImages.length = 0;
+    galleryImages.push(...unique);
 
     // If no images found, don't initialize the gallery
     if (galleryImages.length === 0) {
@@ -589,6 +641,12 @@ function initializeImageGallery() {
             openGallery(targetIndex);
         }, { signal });
     });
+
+    // Hero expand button
+    document.getElementById('agentHeroExpand')?.addEventListener('click', () => {
+        const index = galleryImages.findIndex(item => item.src === heroImage.src);
+        openGallery(Math.max(index, 0));
+    }, { signal });
 
     // Navigation buttons
     galleryPrevBtn.addEventListener('click', () => {
